@@ -4,6 +4,14 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
 ## Unreleased
 
+- `Email::uploadAttachment()` (bytes) and `uploadAttachmentFile()` (a path)
+  upload a file for `POST /v1/email/attachments`; `send()` takes
+  `attachments` (`attachment_ref`, `filename`, optional `content_type`,
+  `content_id` for inline). `decision()` knows the new codes
+  `email.message_too_large`, `email.attachment_not_found`,
+  `email.attachments_unsupported`, `email.attachment_too_large` and
+  `email.attachment_length_required`.
+
 ## 1.16.0 (2026-11-27)
 
 - `Email` (the provider-neutral Email API, `/v1/email/*`): send email from a

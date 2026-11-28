@@ -109,7 +109,7 @@ final class Email
      * `$idempotencyKey` null (the default) uses `external_ref`, which is
      * already unique per connection: a resend of the same message replays.
      *
-     * @param array<string, mixed> $message `external_ref`, recipients, `subject`, `text`/`html`, optional `from` (`name`), `reply` (`internet_message_id`, `provider_message_id`, `thread_id`, `references`) and `retry_of`
+     * @param array<string, mixed> $message `external_ref`, recipients, `subject`, `text`/`html`, optional `from` (`name`), `reply` (`internet_message_id`, `provider_message_id`, `thread_id`, `references`), `attachments` (each `attachment_ref` from {@see uploadAttachment()}, `filename`, optional `content_type`, `content_id`) and `retry_of`
      * @return array<string, mixed> the operation status; `message.status` once it finished
      */
     public function send(string $tenantId, string $connectionId, ?string $idempotencyKey, array $message): array
@@ -227,6 +227,51 @@ final class Email
         }
 
         return (new RuntimeProblemException(409, $code))->decision();
+    }
+
+    /**
+     * Upload a file to attach to messages sent from this connection. Returns
+     * `attachment_ref`, `size`, `sha256` and `expires_at` (24 hours). Name it
+     * in `send()` as `attachments: [['attachment_ref' => ..., 'filename' => 'invoice.pdf']]`.
+     * The largest file is the connection's `capabilities.max_attachment_bytes`.
+     *
+     * @param string $bytes the file's contents
+     * @return array<string, mixed>
+     */
+    public function uploadAttachment(string $tenantId, string $connectionId, string $bytes, string $contentType = 'application/octet-stream'): array
+    {
+        ResponseReader::requireNonEmpty('tenantId', $tenantId);
+        ResponseReader::requireNonEmpty('connectionId', $connectionId);
+        ResponseReader::requireNonEmpty('contentType', $contentType);
+
+        return ResponseReader::json($this->client->send(
+            'POST',
+            ResponseReader::query('/v1/email/attachments', [
+                'tenant_id' => $tenantId,
+                'connection_id' => $connectionId,
+            ]),
+            $bytes,
+            ['Content-Type' => $contentType],
+        ), [201]);
+    }
+
+    /**
+     * {@see uploadAttachment()} for a file on disk.
+     *
+     * @return array<string, mixed>
+     */
+    public function uploadAttachmentFile(string $tenantId, string $connectionId, string $path, ?string $contentType = null): array
+    {
+        if (!is_file($path) || !is_readable($path)) {
+            throw new \InvalidArgumentException(sprintf('not a readable file: %s', $path));
+        }
+        $bytes = file_get_contents($path);
+        if ($bytes === false) {
+            throw new \RuntimeException(sprintf('could not read %s', $path));
+        }
+        $type = $contentType ?? (function_exists('mime_content_type') ? (mime_content_type($path) ?: null) : null);
+
+        return $this->uploadAttachment($tenantId, $connectionId, $bytes, $type ?? 'application/octet-stream');
     }
 
     /**
