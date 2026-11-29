@@ -70,6 +70,19 @@ final class Calendar
     }
 
     /**
+     * The signed outcome of a {@see connect()} session ({@see Connections::result()}):
+     * read it with the `session_id` you stored before trusting the return URL.
+     *
+     * @return array{session_id: string, provider_key: string, status: string, reason: string|null, connection_id: string|null, principal_ref: string|null, expires_at: int|null}
+     *
+     * @throws Exception\RuntimeProblemException
+     */
+    public function connectResult(string $tenantId, string $sessionId): array
+    {
+        return (new Connections($this->client))->result($tenantId, $sessionId);
+    }
+
+    /**
      * Disconnect one person's calendar. The runtime deletes its tokens; the
      * person's own consent at the provider is left alone. Reuse
      * `$idempotencyKey` only to retry the same attempt. Without

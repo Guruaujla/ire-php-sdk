@@ -12,8 +12,10 @@ use Ezee\IntegrationRuntime\Internal\ResponseReader;
  *
  * Flow: {@see start()} -> redirect the user to `authorize_url` -> the runtime
  * redirects back to your `return_url` with `status`, `connection_id` and your
- * `state` -> check `state` -> {@see get()} and require `status === 'connected'`.
- * The redirect parameters are hints; {@see get()} is authoritative.
+ * `state` -> check `state` -> {@see result()} with the stored `session_id`,
+ * then {@see get()} and require `status === 'connected'`. The redirect
+ * parameters are hints anyone in the browser can edit; {@see result()} and
+ * {@see get()} are authoritative.
  */
 final class Connections
 {
@@ -182,6 +184,56 @@ final class Connections
         $cleanup = trim($response->getHeaderLine('X-IR-Provider-Cleanup'));
 
         return ['provider_cleanup' => $cleanup === '' ? null : $cleanup];
+    }
+
+    /**
+     * The signed outcome of a connect session:
+     * `GET /v1/connections/connect-session/{session_id}`. The `status`,
+     * `connection_id` and `reason` on your return_url are not signed (the
+     * person in the browser can change them), so read this before you store
+     * a connection for a person. Pass the `session_id` you stored when you
+     * called {@see start()} for that person, not one from the URL, and check
+     * `principal_ref` is that person.
+     *
+     * `status`: `pending` (consent not finished, or the person never came
+     * back), `completed`, `failed` (see `reason`, the same value the
+     * return_url carried) or `expired`. `connection_id`: the connection when
+     * `completed`; for a mailbox someone in the tenant already connected (a
+     * team inbox), `failed` with `reason` `grant_already_exists` and the
+     * existing connection's id; otherwise null. Works for every provider.
+     *
+     * @return array{session_id: string, provider_key: string, status: string, reason: string|null, connection_id: string|null, principal_ref: string|null, expires_at: int|null}
+     *
+     * @throws RuntimeProblemException `404 connect_session.not_found` for an unknown or other-tenant id
+     */
+    public function result(string $tenantId, string $sessionId): array
+    {
+        ResponseReader::requireNonEmpty('tenantId', $tenantId);
+        ResponseReader::requireNonEmpty('sessionId', $sessionId);
+        $body = ResponseReader::json($this->client->send(
+            'GET',
+            ResponseReader::query('/v1/connections/connect-session/' . rawurlencode($sessionId), ['tenant_id' => $tenantId]),
+        ));
+        $id = $body['session_id'] ?? null;
+        $providerKey = $body['provider_key'] ?? null;
+        $status = $body['status'] ?? null;
+        if (! is_string($id) || ! is_string($providerKey) || ! is_string($status)) {
+            throw new \UnexpectedValueException('Connect session read is missing session_id, provider_key or status.');
+        }
+        $reason = $body['reason'] ?? null;
+        $connectionId = $body['connection_id'] ?? null;
+        $principalRef = $body['principal_ref'] ?? null;
+        $expiresAt = $body['expires_at'] ?? null;
+
+        return [
+            'session_id' => $id,
+            'provider_key' => $providerKey,
+            'status' => $status,
+            'reason' => is_string($reason) ? $reason : null,
+            'connection_id' => is_string($connectionId) ? $connectionId : null,
+            'principal_ref' => is_string($principalRef) ? $principalRef : null,
+            'expires_at' => is_int($expiresAt) ? $expiresAt : null,
+        ];
     }
 
     /** @return array<string, mixed> authoritative connection state; use only `status === 'connected'` */

@@ -274,6 +274,50 @@ final class JobsAndConnectionsTest extends TestCase
         self::assertSame(['tenant_id' => 't1', 'provider_key' => 'quickbooks', 'return_url' => 'https://erp.example.com/xero/return', 'state' => 'state-456'], $transport->body(1));
     }
 
+    public function testResultReadsTheSignedSessionOutcome(): void
+    {
+        $transport = new ScriptedTransport([
+            Clients::json(200, ['session_id' => 's/1', 'provider_key' => 'quickbooks', 'status' => 'completed', 'reason' => null, 'connection_id' => 'conn_q', 'principal_ref' => null, 'expires_at' => 1700000000]),
+        ]);
+        $out = (new Connections(Clients::client($transport)))->result('t1', 's/1');
+        self::assertSame('GET', $transport->requests[0]->getMethod());
+        self::assertSame('/v1/connections/connect-session/s%2F1?tenant_id=t1', $transport->target(0));
+        self::assertSame(['session_id' => 's/1', 'provider_key' => 'quickbooks', 'status' => 'completed', 'reason' => null, 'connection_id' => 'conn_q', 'principal_ref' => null, 'expires_at' => 1700000000], $out);
+    }
+
+    public function testResultRefusesAMalformedAnswerAndBlankIds(): void
+    {
+        $transport = new ScriptedTransport([Clients::json(200, ['status' => 'completed'])]);
+        try {
+            (new Connections(Clients::client($transport)))->result('t1', 's1');
+            self::fail('expected UnexpectedValueException');
+        } catch (\UnexpectedValueException $e) {
+            self::assertStringContainsString('session_id', $e->getMessage());
+        }
+        $blank = new ScriptedTransport([]);
+        try {
+            (new Connections(Clients::client($blank)))->result('t1', '');
+            self::fail('expected InvalidArgumentException');
+        } catch (\InvalidArgumentException $e) {
+            self::assertNotSame('', $e->getMessage());
+        }
+        self::assertSame([], $blank->requests);
+    }
+
+    public function testResultThrowsTheNotFoundProblem(): void
+    {
+        $transport = new ScriptedTransport([
+            new \GuzzleHttp\Psr7\Response(404, ['content-type' => 'application/problem+json'], json_encode(['type' => 'about:blank', 'title' => 'connect session not found', 'status' => 404, 'code' => 'connect_session.not_found'], JSON_THROW_ON_ERROR)),
+        ]);
+        try {
+            (new Connections(Clients::client($transport)))->result('t1', 'missing');
+            self::fail('expected RuntimeProblemException');
+        } catch (RuntimeProblemException $e) {
+            self::assertSame('connect_session.not_found', $e->problemCode);
+            self::assertSame(404, $e->httpStatus);
+        }
+    }
+
     public function testReconnectReadsTheProviderAndStartsASessionForTheSameTenant(): void
     {
         $transport = new ScriptedTransport([

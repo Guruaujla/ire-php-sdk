@@ -2,8 +2,18 @@
 
 Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
-## Unreleased
+## Unreleased (1.17.0 draft)
 
+- `Connections::result()` reads the signed outcome of a connect session
+  (`GET /v1/connections/connect-session/{session_id}`): `status`,
+  `reason`, `connection_id`, `principal_ref`. `Email::connectResult()` and
+  `Calendar::connectResult()` call it. The return URL's parameters are not
+  signed, so read this with the `session_id` you stored before you store a
+  connection; for a team inbox someone already connected it answers
+  `failed`, `grant_already_exists` and the existing `connection_id`.
+- `Email::connect()` docblock: the `connection_id` it returns is the
+  person's own new connection; a second person on an already connected
+  mailbox gets the existing one from `connectResult()` instead.
 - `Email::uploadAttachment()` (bytes) and `uploadAttachmentFile()` (a path)
   upload a file for `POST /v1/email/attachments`; `send()` takes
   `attachments` (`attachment_ref`, `filename`, optional `content_type`,

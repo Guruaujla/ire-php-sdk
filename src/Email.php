@@ -60,9 +60,19 @@ final class Email
     }
 
     /**
-     * Start connecting one person's mailbox. Redirect the person to
-     * `authorize_url`; store `connection_id` against the person. Calling it
-     * again with the same `$principalRef` reconnects that same connection.
+     * Start connecting one person's mailbox. Store `session_id` against the
+     * person and redirect them to `authorize_url`. When they come back, call
+     * {@see connectResult()} with that `session_id`; never trust the
+     * `connection_id` on the return URL. Calling it again with the same
+     * `$principalRef` reconnects that same connection.
+     *
+     * The `connection_id` in this answer is the person's own new connection,
+     * usable only if consent completes. When the mailbox is already connected
+     * in this tenant by someone else (a team inbox), consent ends `failed`
+     * with `grant_already_exists` and {@see connectResult()} names the
+     * existing connection instead: store that one for this person. Connect a
+     * team inbox under a mailbox id such as `mailbox:support` rather than one
+     * person's id, so it does not depend on that person.
      *
      * @param string $principalRef your id for the person (1-255 characters), for example your user id
      * @param string $state one-time, unpredictable value you stored server-side for this attempt
@@ -72,6 +82,22 @@ final class Email
     public function connect(string $tenantId, string $principalRef, string $returnUrl, string $state, string $providerKey = 'google-mail', ?string $principalLabel = null): array
     {
         return (new Connections($this->client))->start($tenantId, $returnUrl, $state, $providerKey, $principalRef, $principalLabel);
+    }
+
+    /**
+     * The signed outcome of a {@see connect()} session ({@see Connections::result()}).
+     * `completed`: `connection_id` is the person's mailbox. `failed` with
+     * `reason` `grant_already_exists` and a `connection_id`: the mailbox is
+     * already connected in this tenant (a team inbox); use that connection
+     * for this person. Check `principal_ref` is the person you expect.
+     *
+     * @return array{session_id: string, provider_key: string, status: string, reason: string|null, connection_id: string|null, principal_ref: string|null, expires_at: int|null}
+     *
+     * @throws RuntimeProblemException
+     */
+    public function connectResult(string $tenantId, string $sessionId): array
+    {
+        return (new Connections($this->client))->result($tenantId, $sessionId);
     }
 
     /**

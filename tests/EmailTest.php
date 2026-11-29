@@ -40,6 +40,26 @@ final class EmailTest extends TestCase
         return $decoded;
     }
 
+    public function testConnectResultReturnsTheTeamInboxHandBack(): void
+    {
+        $transport = new ScriptedTransport([Clients::json(200, [
+            'session_id' => 'sess_2',
+            'provider_key' => 'google-mail',
+            'status' => 'failed',
+            'reason' => 'grant_already_exists',
+            'connection_id' => 'conn_support',
+            'principal_ref' => 'user-2',
+            'expires_at' => 1700000000,
+        ])]);
+        $out = (new Email(Clients::client($transport)))->connectResult('t1', 'sess_2');
+
+        self::assertSame('/v1/connections/connect-session/sess_2?tenant_id=t1', $transport->target(0));
+        self::assertSame('failed', $out['status']);
+        self::assertSame('grant_already_exists', $out['reason']);
+        self::assertSame('conn_support', $out['connection_id']);
+        self::assertSame('user-2', $out['principal_ref']);
+    }
+
     public function testProvidersSendsTenant(): void
     {
         $transport = new ScriptedTransport([Clients::json(200, ['providers' => [], 'connections' => []])]);
