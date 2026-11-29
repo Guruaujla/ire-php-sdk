@@ -2,7 +2,9 @@
 
 Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
-## Unreleased (1.17.0 draft)
+## Unreleased
+
+## 1.17.0 (2026-11-29)
 
 - `Connections::result()` reads the signed outcome of a connect session
   (`GET /v1/connections/connect-session/{session_id}`): `status`,
