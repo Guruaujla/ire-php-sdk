@@ -93,7 +93,9 @@ final class Connections
      * connection (one signed GET) for its `provider_key`, then calls
      * {@see start()} for the same tenant and provider; the runtime reconnects
      * the tenant's existing connection. Redirect the user to `authorize_url`
-     * exactly as for a first connect.
+     * exactly as for a first connect. The user must pick the same company or
+     * organisation (another fails with `account_changed`); mappings and
+     * customer, item and tax code bindings stay usable after it.
      *
      * @param string $state one-time, unpredictable value you stored server-side for this attempt
      * @return array{session_id: string, authorize_url: string, expires_at: int, connection_id: string|null}
