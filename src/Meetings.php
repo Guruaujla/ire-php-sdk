@@ -46,6 +46,10 @@ use Ezee\IntegrationRuntime\Internal\ResponseReader;
  * `meetings.capability_unsupported`. On update, a field outside
  * `updatable_fields` is refused the same way. `operations_enabled` from
  * {@see providers()} lists the operations switched on.
+ *
+ * Retention: a meeting's title and times are erased 90 days after it ended
+ * (or its create failed) and 90 days after the connection is disconnected;
+ * reads then return them as null. See {@see get()}.
  */
 final class Meetings
 {
@@ -163,6 +167,12 @@ final class Meetings
     /**
      * Read a meeting: status, join link, meeting code, dial-in numbers, and the
      * title, times and access as the provider last confirmed them.
+     *
+     * Retention: `title`, `start`, `end`, `scheduled_start` and `scheduled_end`
+     * read back null once the meeting's content was erased (90 days after it
+     * ended or its create failed, 90 days after the connection was
+     * disconnected, or sooner on request). Ids, `join_url`, `meeting_code`,
+     * `dial_in`, `access` and `status` are kept.
      *
      * @return array<string, mixed>
      */

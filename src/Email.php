@@ -135,7 +135,7 @@ final class Email
      * `$idempotencyKey` null (the default) uses `external_ref`, which is
      * already unique per connection: a resend of the same message replays.
      *
-     * @param array<string, mixed> $message `external_ref`, recipients, `subject`, `text`/`html`, optional `from` (`name`), `reply` (`internet_message_id`, `provider_message_id`, `thread_id`, `references`), `attachments` (each `attachment_ref` from {@see uploadAttachment()}, `filename`, optional `content_type`, `content_id`) and `retry_of`
+     * @param array<string, mixed> $message `external_ref`, recipients, `subject`, `text`/`html`, optional `from` (`name`, `email`: the From address, default the connected mailbox; the provider enforces send-as, and Gmail may replace an unverified alias with the mailbox address), `reply` (`internet_message_id`, `provider_message_id`, `thread_id`, `references`), `attachments` (each `attachment_ref` from {@see uploadAttachment()}, `filename`, optional `content_type`, `content_id`) and `retry_of`
      * @return array<string, mixed> the operation status; `message.status` once it finished
      */
     public function send(string $tenantId, string $connectionId, ?string $idempotencyKey, array $message): array

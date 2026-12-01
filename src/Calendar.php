@@ -319,6 +319,11 @@ final class Calendar
     /**
      * An event as stored after its last write through this API (no provider call).
      *
+     * `event` is null until the create finishes, and null again once its
+     * content was erased (90 days after the event was deleted, its create
+     * failed or its connection was disconnected, or sooner on an erasure
+     * request); `status` and the ids stay.
+     *
      * @return array<string, mixed>
      */
     public function writtenEvent(string $tenantId, string $connectionId, string $externalRef): array

@@ -4,6 +4,13 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
 ## Unreleased
 
+- `Email::send()` docblock: `message.from` takes `email` (the From address,
+  default the connected mailbox). The provider decides whether the mailbox
+  may send as it; Gmail may replace an unverified alias with the mailbox
+  address.
+- `Calendar::writtenEvent()` docblock: `event` is also null once the
+  event's content was erased under retention; `status` and the ids stay.
+
 ## 1.17.1 (2026-12-01)
 
 - No API change. `Connections` reconnect docblock: the same company must be
