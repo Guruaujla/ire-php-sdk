@@ -189,7 +189,15 @@ final class Accounting
         return $this->execute('accounting.invoice.create', $tenantId, $erpInvoiceId, $idempotencyKey, $payload, $connectionId, $erpCreatedAt);
     }
 
-    /** @param array<string, mixed> $payload `change_id`, `invoice`, `expected_totals`, `before` */
+    /**
+     * On QuickBooks, a new total below what the payments paid (features
+     * invoice.lower_below_paid and invoice.lower_below_paid_multi_payment)
+     * returns a result with `payments`: each payment's `applied_before`,
+     * `applied_amount`, `unlinked` and, for a prepayment, `application_ids`
+     * (unapply them when it is unlinked).
+     *
+     * @param array<string, mixed> $payload `change_id`, `invoice`, `expected_totals`, `before`
+     */
     public function updateInvoice(string $tenantId, string $erpInvoiceId, string $idempotencyKey, array $payload, ?string $connectionId = null): OperationReceipt
     {
         return $this->execute('accounting.invoice.update', $tenantId, $erpInvoiceId, $idempotencyKey, $payload, $connectionId);
@@ -593,7 +601,8 @@ final class Accounting
      * not_offered_yet, not_enabled_for_app, disabled, disabled_for_tenant,
      * unavailable; an open set), `alternative`, `performed_as` and
      * `side_effects`, plus `features` (invoice.reference, invoice.update_lines,
-     * invoice.update_amounts_when_paid, invoice.lower_below_paid, ...) with
+     * invoice.update_amounts_when_paid, invoice.lower_below_paid,
+     * invoice.lower_below_paid_multi_payment, ...) with
      * `supported`. Show or hide actions from this, not from the provider name.
      * Advisory: each write still runs its own checks.
      *
