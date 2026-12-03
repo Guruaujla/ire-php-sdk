@@ -4,6 +4,9 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
 ## Unreleased
 
+- `Accounting::createInvoice()`, `createCreditMemo()` and `createRefund()` docblocks: `expected_totals.tax_rounding`
+  (`per_line` default, or `per_rate` on QuickBooks where the capability
+  feature `tax.rounding_per_rate` is supported).
 - `Email::send()` docblock: `message.from` takes `email` (the From address,
   default the connected mailbox). The provider decides whether the mailbox
   may send as it; Gmail may replace an unverified alias with the mailbox

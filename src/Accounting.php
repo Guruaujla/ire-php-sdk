@@ -183,7 +183,14 @@ final class Accounting
         return $this->execute('accounting.item.upsert', $tenantId, $erpItemId, $idempotencyKey, $payload, $connectionId);
     }
 
-    /** @param array<string, mixed> $payload `invoice`, `expected_totals` */
+    /**
+     * `expected_totals.tax_rounding` is `per_line` (the default) or, on
+     * QuickBooks where the capability feature tax.rounding_per_rate is
+     * supported, `per_rate` (one half-up amount per tax component on its
+     * whole base).
+     *
+     * @param array<string, mixed> $payload `invoice`, `expected_totals`
+     */
     public function createInvoice(string $tenantId, string $erpInvoiceId, string $idempotencyKey, array $payload, ?string $connectionId = null, ?\DateTimeInterface $erpCreatedAt = null): OperationReceipt
     {
         return $this->execute('accounting.invoice.create', $tenantId, $erpInvoiceId, $idempotencyKey, $payload, $connectionId, $erpCreatedAt);
@@ -279,7 +286,11 @@ final class Accounting
         return $this->execute('accounting.payment.update', $tenantId, $erpPaymentId, $idempotencyKey, $payload, $connectionId);
     }
 
-    /** @param array<string, mixed> $payload `refund`, `expected_totals`, `original_invoice`, `original_payment` */
+    /**
+     * `expected_totals.tax_rounding` as on createInvoice() (default `per_line`).
+     *
+     * @param array<string, mixed> $payload `refund`, `expected_totals`, `original_invoice`, `original_payment`
+     */
     public function createRefund(string $tenantId, string $erpRefundId, string $idempotencyKey, array $payload, ?string $connectionId = null, ?\DateTimeInterface $erpCreatedAt = null): OperationReceipt
     {
         return $this->execute('accounting.refund.create', $tenantId, $erpRefundId, $idempotencyKey, $payload, $connectionId, $erpCreatedAt);
@@ -289,6 +300,8 @@ final class Accounting
      * Without `original_invoice` (and with no `original_erp_line_id` on any
      * line), a standalone credit memo: customer credit with no invoice behind
      * it, later applied with applyCreditMemo to any invoice of the customer.
+     *
+     * `expected_totals.tax_rounding` as on createInvoice() (default `per_line`).
      *
      * @param array<string, mixed> $payload `credit_memo`, `expected_totals`, `original_invoice`?
      */
@@ -602,7 +615,7 @@ final class Accounting
      * unavailable; an open set), `alternative`, `performed_as` and
      * `side_effects`, plus `features` (invoice.reference, invoice.update_lines,
      * invoice.update_amounts_when_paid, invoice.lower_below_paid,
-     * invoice.lower_below_paid_multi_payment, ...) with
+     * invoice.lower_below_paid_multi_payment, tax.rounding_per_rate, ...) with
      * `supported`. Show or hide actions from this, not from the provider name.
      * Advisory: each write still runs its own checks.
      *
