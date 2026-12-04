@@ -211,6 +211,34 @@ final class RuntimeProblemException extends \RuntimeException
         'email.message_not_found' => self::FIX_REQUEST,
     ];
 
+    /** @var list<string> */
+    private const KNOWN_DECISIONS = [
+        self::FIX_REQUEST,
+        self::RETRY_SAME_REQUEST,
+        self::ASK_OPERATOR,
+        self::STOP_AND_RECONCILE,
+        self::FIX_CREDENTIALS,
+        self::FIX_SETUP,
+        self::REVIEW_AND_RESUBMIT,
+        self::DO_NOT_SYNC,
+    ];
+
+    /**
+     * What clears an accounting `fix_setup` refusal, for a runtime that does
+     * not send `resend_when` yet.
+     *
+     * @var array<string, string>
+     */
+    private const RESEND_WHEN = [
+        'accounting.mapping_missing' => 'mapping_ready',
+        'accounting.document_unlinked' => 'document_linked',
+        'accounting.record_type_disabled' => 'setting_changed',
+        'accounting.no_accounting_connection' => 'connection_changed',
+        'accounting.multiple_accounting_connections' => 'connection_changed',
+        'accounting.connection_exists' => 'connection_changed',
+        'accounting.reconnect_required' => 'connection_changed',
+    ];
+
     /**
      * @param array<string, mixed>|null $problem the decoded problem+json body, when there was one
      */
@@ -237,6 +265,62 @@ final class RuntimeProblemException extends \RuntimeException
      * decides ask_operator.
      */
     public function decision(): string
+    {
+        // A runtime that sends `decision` in the body is the authority for
+        // its own codes (runtime 2026-12-04 and later); this table is the
+        // fallback for an older runtime or a body without one.
+        $fromBody = $this->problem['decision'] ?? null;
+        if (is_string($fromBody) && $fromBody !== '') {
+            // A decision this SDK does not know fails closed: the runtime
+            // changed its guidance, so the local table's answer is stale.
+            return in_array($fromBody, self::KNOWN_DECISIONS, true)
+                ? $fromBody
+                : self::STOP_AND_RECONCILE;
+        }
+
+        return $this->localDecision();
+    }
+
+    /**
+     * Whether resending the SAME request later can succeed. False means it
+     * fails identically until something changes: do not resend it on a
+     * timer. Read from the body's `retryable` when present; otherwise true
+     * only for a `retry_same_request` decision. (The outbox still keeps a
+     * 5xx pending; see OutboxDecision::for().)
+     */
+    public function retryable(): bool
+    {
+        $fromBody = $this->problem['retryable'] ?? null;
+        if (is_bool($fromBody)) {
+            return $fromBody;
+        }
+
+        return $this->decision() === self::RETRY_SAME_REQUEST;
+    }
+
+    /**
+     * For an accounting `fix_setup` refusal, what has to happen before the
+     * same request is resent unchanged: `mapping_ready` (the named
+     * mapping is written), `document_linked`
+     * (`accounting.document.status_changed`), `setting_changed` (the ERP
+     * turns the record type on), or `connection_changed` (`connection.*`).
+     * Null for anything else. New values may be added.
+     */
+    public function resendWhen(): ?string
+    {
+        $fromBody = $this->problem['resend_when'] ?? null;
+        if (is_string($fromBody) && $fromBody !== '') {
+            return $fromBody;
+        }
+        if ($this->decision() !== self::FIX_SETUP) {
+            return null;
+        }
+
+        return self::RESEND_WHEN[$this->problemCode] ?? null;
+    }
+
+    /** The decision from this SDK's own tables, ignoring the body. */
+    private function localDecision(): string
     {
         $code = $this->problemCode;
         if (isset(self::ACCOUNTING_DECISIONS[$code])) {

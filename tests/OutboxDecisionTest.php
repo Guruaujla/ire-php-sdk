@@ -113,8 +113,8 @@ final class OutboxDecisionTest extends TestCase
     public function testConstants(): void
     {
         self::assertSame(
-            ['pending', 'failed', 'skipped', 'needs_person'],
-            [OutboxDecision::PENDING, OutboxDecision::FAILED, OutboxDecision::SKIPPED, OutboxDecision::NEEDS_PERSON],
+            ['pending', 'waiting', 'failed', 'skipped', 'needs_person'],
+            [OutboxDecision::PENDING, OutboxDecision::WAITING, OutboxDecision::FAILED, OutboxDecision::SKIPPED, OutboxDecision::NEEDS_PERSON],
         );
     }
 
@@ -137,7 +137,7 @@ final class OutboxDecisionTest extends TestCase
         foreach ($table as $code => $decision) {
             self::assertIsString($decision);
             $expected = self::EXPECTED[$decision];
-            // A same-key resend returns the same failed job: nothing is pending.
+            // A same-key resend returns the same failed job: nothing is pending or waiting.
             if ($expected === OutboxDecision::PENDING) {
                 $expected = OutboxDecision::FAILED;
             }
@@ -151,7 +151,9 @@ final class OutboxDecisionTest extends TestCase
 
     public function testForRuntimeProblemBelow500FollowsItsDecision(): void
     {
-        self::assertSame('pending', OutboxDecision::for(new RuntimeProblemException(409, 'accounting.mapping_missing')));
+        self::assertSame('waiting', OutboxDecision::for(new RuntimeProblemException(409, 'accounting.mapping_missing')));
+        self::assertSame('waiting', OutboxDecision::for(new RuntimeProblemException(409, 'accounting.document_unlinked')));
+        self::assertSame('pending', OutboxDecision::for(new RuntimeProblemException(409, 'accounting.rate_limited')));
         self::assertSame('failed', OutboxDecision::for(new RuntimeProblemException(409, 'accounting.tax_mismatch')));
         self::assertSame('failed', OutboxDecision::for(new RuntimeProblemException(400, 'request.validation_failed')));
         self::assertSame('needs_person', OutboxDecision::for(new RuntimeProblemException(409, 'accounting.idempotency_conflict')));
@@ -199,5 +201,72 @@ final class OutboxDecisionTest extends TestCase
         self::assertSame('pending', OutboxDecision::for(new \UnexpectedValueException('bad body')));
         self::assertSame('pending', OutboxDecision::for(new \Error('fatal')));
         self::assertSame('pending', OutboxDecision::for(new \TypeError('type')));
+    }
+
+    // ── waiting (stuck-writes plan PR A) ───────────────────────────────────
+
+    public function testAccountingFixSetupIsWaitingOtherFamiliesStayPending(): void
+    {
+        self::assertSame('waiting', OutboxDecision::fromDecision('fix_setup', 'accounting.mapping_missing'));
+        self::assertSame('pending', OutboxDecision::fromDecision('fix_setup', 'meetings.connection_not_active'));
+        self::assertSame('pending', OutboxDecision::fromDecision('fix_setup', 'calendar.insufficient_scopes'));
+        self::assertSame('pending', OutboxDecision::fromDecision('fix_setup', 'email.reconnect_required'));
+        self::assertSame('pending', OutboxDecision::fromDecision('fix_setup'));
+        self::assertSame('pending', OutboxDecision::fromDecision('retry_same_request', 'accounting.rate_limited'));
+    }
+
+    public function testForJobErrorNeverWaiting(): void
+    {
+        foreach (['accounting.mapping_missing', 'accounting.record_type_disabled', 'accounting.reconnect_required'] as $code) {
+            self::assertSame('failed', OutboxDecision::forJobError($code), $code);
+        }
+    }
+
+    public function testBodyDecisionWinsOverTheLocalTable(): void
+    {
+        $e = new RuntimeProblemException(409, 'accounting.brand_new_setup_refusal', null, [
+            'decision' => 'fix_setup',
+            'retryable' => false,
+            'resend_when' => 'mapping_ready',
+        ]);
+        self::assertSame('fix_setup', $e->decision());
+        self::assertFalse($e->retryable());
+        self::assertSame('mapping_ready', $e->resendWhen());
+        self::assertSame('waiting', OutboxDecision::for($e));
+        // An unknown decision in the body fails closed, never the local table.
+        $odd = new RuntimeProblemException(409, 'accounting.mapping_missing', null, ['decision' => 'something_new']);
+        self::assertSame('stop_and_reconcile', $odd->decision());
+        self::assertNotSame('waiting', OutboxDecision::for($odd));
+        $empty = new RuntimeProblemException(409, 'accounting.mapping_missing', null, ['decision' => '']);
+        self::assertSame('fix_setup', $empty->decision());
+    }
+
+    public function testRetryableAndResendWhenWithoutABody(): void
+    {
+        $missing = new RuntimeProblemException(409, 'accounting.mapping_missing');
+        self::assertFalse($missing->retryable());
+        self::assertSame('mapping_ready', $missing->resendWhen());
+        self::assertTrue((new RuntimeProblemException(409, 'accounting.rate_limited'))->retryable());
+        // A bare 5xx follows its decision; the outbox keeps it pending regardless.
+        $bare = new RuntimeProblemException(503, 'internal_error');
+        self::assertSame($bare->decision() === RuntimeProblemException::RETRY_SAME_REQUEST, $bare->retryable());
+        self::assertSame(OutboxDecision::PENDING, OutboxDecision::for($bare));
+        self::assertNull((new RuntimeProblemException(409, 'accounting.tax_mismatch'))->resendWhen());
+        self::assertNull((new RuntimeProblemException(409, 'meetings.connection_not_active'))->resendWhen());
+    }
+
+    public function testNextAttemptAt(): void
+    {
+        $now = new \DateTimeImmutable('2026-12-04T10:00:00Z');
+        $at = static fn(string $state, int $n, ?int $ra = null) => OutboxDecision::nextAttemptAt($state, $n, $now, $ra)?->format('c');
+        self::assertSame('2026-12-04T10:05:00+00:00', $at('pending', 1));
+        self::assertSame('2026-12-04T10:10:00+00:00', $at('pending', 3, 600));
+        self::assertSame('2026-12-04T11:00:00+00:00', $at('waiting', 1));
+        self::assertSame('2026-12-04T16:00:00+00:00', $at('waiting', 2));
+        self::assertSame('2026-12-05T10:00:00+00:00', $at('waiting', 3));
+        self::assertSame('2026-12-05T10:00:00+00:00', $at('waiting', 40));
+        foreach (['failed', 'skipped', 'needs_person', 'other'] as $state) {
+            self::assertNull($at($state, 1), $state);
+        }
     }
 }

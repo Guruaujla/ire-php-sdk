@@ -2,8 +2,29 @@
 
 Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
-## Unreleased
+## Unreleased (1.18.0)
 
+### Upgrading
+
+- `OutboxDecision::for()` now returns `waiting` (new constant
+  `OutboxDecision::WAITING`) for an accounting `fix_setup` refusal such as
+  `accounting.mapping_missing`; it returned `pending`. Handle the new state
+  wherever you switch on outbox states (a `match` with no default arm throws
+  `UnhandledMatchError` on it), and widen an outbox status column that is an
+  enum or has a CHECK constraint. Do not resend `waiting` rows on the pending
+  schedule: resend them when the setup is fixed, or when
+  `OutboxDecision::nextAttemptAt()` says (1 hour, 6 hours, then every 24
+  hours). Meetings, calendar and email `fix_setup` stay `pending`.
+- Nothing changes for an app until it upgrades: an older SDK keeps such a
+  row `pending` and resends it on its usual schedule. The runtime's new
+  `retryable: false` and `resend_when` members tell it the same thing.
+
+- `RuntimeProblemException::retryable()` and `resendWhen()`, read from the
+  response body's new `retryable` and `resend_when` members (the SDK's own
+  table for an older runtime). `decision()` prefers the body's `decision`, and answers `stop_and_reconcile` for a value it does not know.
+- `OutboxDecision::WAITING`, `OutboxDecision::nextAttemptAt()` and
+  `PENDING_INTERVAL_SECONDS`; `fromDecision()` takes the problem code as an
+  optional second argument. `forJobError()` never returns `waiting`.
 - `Accounting::createInvoice()`, `createCreditMemo()` and `createRefund()` docblocks: `expected_totals.tax_rounding`
   (`per_line` default, or `per_rate` on QuickBooks where the capability
   feature `tax.rounding_per_rate` is supported).
