@@ -19,6 +19,11 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
   row `pending` and resends it on its usual schedule. The runtime's new
   `retryable: false` and `resend_when` members tell it the same thing.
 
+- `Accounting::waitingWrites($tenantId, $connectionId, $status = 'open',
+  $cursor = null, $limit = null)`: writes refused with
+  `accounting.mapping_missing`, grouped by the mapping they wait on.
+- `WebhookEvent::ACCOUNTING_MAPPING_READY` (`accounting.mapping.ready`; read
+  `data` from `$payload`).
 - `RuntimeProblemException::retryable()` and `resendWhen()`, read from the
   response body's new `retryable` and `resend_when` members (the SDK's own
   table for an older runtime). `decision()` prefers the body's `decision`, and answers `stop_and_reconcile` for a value it does not know.

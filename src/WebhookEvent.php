@@ -34,6 +34,15 @@ final readonly class WebhookEvent
     /** A meeting's recording and transcript links: stage `available`, then `final`. Explicit-only. */
     public const MEETING_ARTIFACTS_READY = 'meeting.artifacts_ready';
 
+    /**
+     * Mappings an earlier write was refused for (`accounting.mapping_missing`)
+     * were written: resend those writes once. `data` carries `connection_id`,
+     * `provider_key`, `ready_at`, `mappings` (`kind`, `erp_code`,
+     * `waiting_writes`) and `more`. Explicit-only. Read the writes with
+     * {@see Accounting::waitingWrites()} (`status: ready`).
+     */
+    public const ACCOUNTING_MAPPING_READY = 'accounting.mapping.ready';
+
     /** Sent only when an app owner asks for a test event; acknowledge it and do nothing else. */
     public const WEBHOOK_TEST = 'webhook.test';
 

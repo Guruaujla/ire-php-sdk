@@ -118,6 +118,25 @@ final class AccountingTest extends TestCase
         self::assertFalse(Accounting::supports([], 'invoice.reference'));
     }
 
+    public function testWaitingWritesReadsOnePage(): void
+    {
+        $body = ['connection_id' => 'c 1', 'status' => 'ready', 'waits' => [['kind' => 'customer', 'erp_code' => 'C1']], 'next_cursor' => null];
+        $transport = new ScriptedTransport([Clients::json(200, $body), Clients::json(200, $body)]);
+        $a = new Accounting(Clients::client($transport));
+        self::assertSame($body, $a->waitingWrites('t1', 'c 1', 'ready', 'cur', 10));
+        self::assertSame('/v1/accounting/connections/c%201/waiting-writes?tenant_id=t1&status=ready&limit=10&cursor=cur', $transport->target(0));
+        $a->waitingWrites('t1', 'c 1');
+        self::assertSame('/v1/accounting/connections/c%201/waiting-writes?tenant_id=t1&status=open', $transport->target(1));
+        foreach ([['expired', null], ['open', 0], ['open', 101]] as [$status, $limit]) {
+            try {
+                $a->waitingWrites('t1', 'c 1', $status, null, $limit);
+                self::fail('accepted ' . $status . ' ' . var_export($limit, true));
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
     public function testRejectsUnknownOperationsAndUnstableKeys(): void
     {
         foreach (['', '   ', str_repeat('k', 129)] as $key) {

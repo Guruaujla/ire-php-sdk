@@ -627,6 +627,36 @@ final class Accounting
     }
 
     /**
+     * Writes refused with `accounting.mapping_missing`, grouped by the mapping
+     * they wait on (`kind`, `erp_code`, `refusal_count`, `waiting_writes`,
+     * `writes` with `operation`, `erp_id`, `attempts`, `last_attempt_at`).
+     * `status` `open` (default) lists what to map now; `ready` lists mappings
+     * written since their last refusal: resend those writes once, with the
+     * same idempotency key. One page; pass `next_cursor` back as `$cursor`.
+     * The same data drives the `accounting.mapping.ready` webhook.
+     *
+     * @return array<string, mixed> `connection_id`, `status`, `waits`, `next_cursor`
+     */
+    public function waitingWrites(string $tenantId, string $connectionId, string $status = 'open', ?string $cursor = null, ?int $limit = null): array
+    {
+        if ($status !== 'open' && $status !== 'ready') {
+            throw new \InvalidArgumentException('status must be open or ready');
+        }
+        if ($limit !== null && ($limit < 1 || $limit > 100)) {
+            throw new \InvalidArgumentException('limit must be from 1 to 100');
+        }
+        $query = ['tenant_id' => $tenantId, 'status' => $status];
+        if ($limit !== null) {
+            $query['limit'] = (string) $limit;
+        }
+        if ($cursor !== null) {
+            $query['cursor'] = $cursor;
+        }
+
+        return ResponseReader::json($this->client->send('GET', ResponseReader::query(self::connectionPath($connectionId) . '/waiting-writes', $query)));
+    }
+
+    /**
      * Whether `$name` is offered on a capabilities() answer: an operation
      * (`accounting.payment.update`) that is `available`, or a feature
      * (`invoice.reference`) that is `supported`. An unknown name is false.
