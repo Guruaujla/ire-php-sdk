@@ -2,6 +2,13 @@
 
 Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
+## Unreleased
+
+- `Accounting::createRefund()` and `createCreditMemo()` docblocks:
+  `expected_totals.tax_rounding` `remainder` (QuickBooks, where the capability
+  feature `tax.rounding_remainder` is supported), and the new feature in
+  `capabilities()`.
+
 ## 1.18.0 (2026-12-06)
 
 ### Upgrading

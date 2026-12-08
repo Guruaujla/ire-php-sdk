@@ -287,7 +287,11 @@ final class Accounting
     }
 
     /**
-     * `expected_totals.tax_rounding` as on createInvoice() (default `per_line`).
+     * `expected_totals.tax_rounding` as on createInvoice() (default `per_line`),
+     * or `remainder` on QuickBooks where the capability feature
+     * tax.rounding_remainder is supported: each component's tax may be the
+     * `per_rate` amount or one cent above or below it ("tax before minus tax
+     * after"); send `tax_lines` with it.
      *
      * @param array<string, mixed> $payload `refund`, `expected_totals`, `original_invoice`, `original_payment`
      */
@@ -301,7 +305,8 @@ final class Accounting
      * line), a standalone credit memo: customer credit with no invoice behind
      * it, later applied with applyCreditMemo to any invoice of the customer.
      *
-     * `expected_totals.tax_rounding` as on createInvoice() (default `per_line`).
+     * `expected_totals.tax_rounding` as on createInvoice() (default `per_line`),
+     * or `remainder` as on createRefund() when `original_invoice` is sent.
      *
      * @param array<string, mixed> $payload `credit_memo`, `expected_totals`, `original_invoice`?
      */
@@ -615,7 +620,8 @@ final class Accounting
      * unavailable; an open set), `alternative`, `performed_as` and
      * `side_effects`, plus `features` (invoice.reference, invoice.update_lines,
      * invoice.update_amounts_when_paid, invoice.lower_below_paid,
-     * invoice.lower_below_paid_multi_payment, tax.rounding_per_rate, ...) with
+     * invoice.lower_below_paid_multi_payment, tax.rounding_per_rate,
+     * tax.rounding_remainder, ...) with
      * `supported`. Show or hide actions from this, not from the provider name.
      * Advisory: each write still runs its own checks.
      *
