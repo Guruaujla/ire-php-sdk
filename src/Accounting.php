@@ -721,7 +721,8 @@ final class Accounting
      * One page of provider customers, items or tax codes for onboarding
      * (`records` with provider_ref, name, active, email, sku; `next_cursor`).
      * Inactive records are included. Live records also carry `usable` and
-     * `unusable_reason`; tax codes carry `rate_percent` (null when the rates
+     * `unusable_reason` (a QuickBooks tax code whose rate has ended also
+     * `unusable_detail`); tax codes carry `rate_percent` (null when the rates
      * could not be read) and `suggested_treatment`; live Xero customers carry
      * `tax_number` and `account_number`. Active tax codes are sales codes
      * only (inactive ones are listed with `usable: false` and a null
