@@ -32,12 +32,13 @@ use Psr\Http\Message\ResponseInterface;
  *    write switch on and an idempotency key. Each answers the write's
  *    outcome: `200` when it finished within about 10 seconds, else `202`;
  *    then {@see waitFor()} its `job_id`. A write is sent to the PBX at most
- *    once. The same key and request answer the same write; when it ended
- *    `telephony.outcome_unknown` ({@see isOutcomeUnknown()}), send it again
- *    with the SAME key: the runtime reads the object back and never sends it
- *    twice. After any other failure, also retry once with the same key
- *    before using a new one: only the same `job_id` answered again
- *    (`idempotent_replay`) proves nothing reached the PBX.
+ *    once. The same key and request answer the same write. A `failed`
+ *    outcome says what to do next: {@see mayHaveBeenSent()} true means send
+ *    it again with the SAME key, never a new one (the runtime reads the
+ *    object back and never sends it twice); false means fix the cause
+ *    ({@see errorFields()}) and send the change with a new key.
+ *    `telephony.partially_applied` ({@see partiallyAppliedId()}) means the
+ *    object exists: update that id to finish it, do not create it again.
  *
  * A non-2xx answer throws {@see RuntimeProblemException}; branch on its
  * problem code.
@@ -557,17 +558,78 @@ final class Telephony
     /**
      * Whether a finished write's result is unknown
      * (`telephony.outcome_unknown`): it may or may not have reached the PBX.
-     * Send the same request again with the SAME idempotency key: the runtime
-     * reads the object back and never sends the write twice. Other failures
-     * need the same check before a new key (see the class docs).
+     * Send the same request again with the SAME idempotency key.
+     * {@see mayHaveBeenSent()} covers this and every other failure that needs
+     * the same key.
      *
      * @param array<string, mixed> $outcome
      */
     public static function isOutcomeUnknown(array $outcome): bool
     {
+        return (self::errorOf($outcome)['code'] ?? null) === 'telephony.outcome_unknown';
+    }
+
+    /**
+     * Whether a failed write may have reached the PBX
+     * (`error.may_have_been_sent`). True: send the same request again with
+     * the SAME idempotency key, never a new one; the runtime reads the object
+     * back and never sends it twice. False for a write without an `error`,
+     * and for a failure after which nothing more can happen under this key:
+     * fix the cause and send the change with a new key. A failed outcome
+     * without the field counts as true.
+     *
+     * @param array<string, mixed> $outcome
+     */
+    public static function mayHaveBeenSent(array $outcome): bool
+    {
+        $error = self::errorOf($outcome);
+
+        return $error !== null && ($error['may_have_been_sent'] ?? null) !== false;
+    }
+
+    /**
+     * The PBX id of an object a write created or changed only in part
+     * (`telephony.partially_applied`, `error.id`), else null. Finish it with
+     * {@see update()} of this id; do not create it again.
+     *
+     * @param array<string, mixed> $outcome
+     */
+    public static function partiallyAppliedId(array $outcome): ?string
+    {
+        $error = self::errorOf($outcome);
+        if ($error === null || ($error['code'] ?? null) !== 'telephony.partially_applied') {
+            return null;
+        }
+        $id = $error['id'] ?? null;
+
+        return is_string($id) && $id !== '' ? $id : null;
+    }
+
+    /**
+     * The field names a failed write names in `error.fields` (empty when none).
+     *
+     * @param array<string, mixed> $outcome
+     * @return list<string>
+     */
+    public static function errorFields(array $outcome): array
+    {
+        $fields = self::errorOf($outcome)['fields'] ?? null;
+        if (! is_array($fields)) {
+            return [];
+        }
+
+        return array_values(array_filter($fields, 'is_string'));
+    }
+
+    /**
+     * @param array<string, mixed> $outcome
+     * @return array<mixed>|null
+     */
+    private static function errorOf(array $outcome): ?array
+    {
         $error = $outcome['error'] ?? null;
 
-        return is_array($error) && ($error['code'] ?? null) === 'telephony.outcome_unknown';
+        return is_array($error) ? $error : null;
     }
 
     /**

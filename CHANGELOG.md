@@ -7,6 +7,9 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 - Telephony operation reads accept `202` (the write is still running) as well
   as `200`; a failed write's `error` carries `may_have_been_sent`, `fields`
   and, for `telephony.partially_applied`, `id`.
+- `Telephony::mayHaveBeenSent()`, `Telephony::partiallyAppliedId()` and `Telephony::errorFields()` read a failed write's outcome: same key again (a missing
+  `may_have_been_sent` counts as true), the object to finish with an update,
+  and the fields to fix.
 - New `Telephony` (`/v1/telephony/*`, PBX servers: FusionPBX and PBXware),
   not available in production yet: `connect()` (server host and API key,
   optional `version`, `minVersions`, `requiredCapabilities`),

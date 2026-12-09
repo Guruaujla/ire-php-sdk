@@ -414,4 +414,25 @@ final class TelephonyTest extends TestCase
         self::assertTrue(Telephony::isOutcomeUnknown($unknown));
         self::assertFalse(Telephony::isOutcomeUnknown(self::outcome()));
     }
+
+    public function testMayHaveBeenSentFailsSafe(): void
+    {
+        self::assertFalse(Telephony::mayHaveBeenSent(self::outcome()));
+        self::assertFalse(Telephony::mayHaveBeenSent(['status' => 'failed', 'error' => ['code' => 'telephony.conflict', 'may_have_been_sent' => false]]));
+        self::assertTrue(Telephony::mayHaveBeenSent(['status' => 'failed', 'error' => ['code' => 'telephony.operation_disabled', 'may_have_been_sent' => true]]));
+        self::assertTrue(Telephony::mayHaveBeenSent(['status' => 'failed', 'error' => ['code' => 'telephony.provider_error']]));
+    }
+
+    public function testPartiallyAppliedIdAndErrorFields(): void
+    {
+        $partial = ['status' => 'failed', 'error' => ['code' => 'telephony.partially_applied', 'id' => 'q-7', 'fields' => ['agents', 3], 'may_have_been_sent' => false]];
+
+        self::assertSame('q-7', Telephony::partiallyAppliedId($partial));
+        self::assertSame(['agents'], Telephony::errorFields($partial));
+        self::assertNull(Telephony::partiallyAppliedId(['status' => 'failed', 'error' => ['code' => 'telephony.conflict', 'id' => 'x']]));
+        self::assertSame([], Telephony::errorFields(self::outcome()));
+        $blank = ['status' => 'failed', 'error' => ['code' => 'telephony.partially_applied', 'id' => '', 'fields' => 'agents']];
+        self::assertNull(Telephony::partiallyAppliedId($blank));
+        self::assertSame([], Telephony::errorFields($blank));
+    }
 }
