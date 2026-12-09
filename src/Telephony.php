@@ -435,9 +435,10 @@ final class Telephony
     }
 
     /**
-     * Change a PBX tenant. Operator only: refused with `422
-     * telephony.capability_not_supported` (reason `operator_grant_required`)
-     * for now.
+     * Change a PBX tenant (rename, suspend, resume). Needs `writes_enabled`
+     * and the server owner's switch (`server_admin_writes_enabled`, set by an
+     * app owner in the developer portal); otherwise `403
+     * telephony.server_admin_writes_disabled`.
      *
      * @param array<string, mixed> $body
      * @return array<string, mixed>
@@ -449,7 +450,7 @@ final class Telephony
 
     /**
      * Delete a PBX tenant; refused unless `$confirmCode` is its current code.
-     * Operator only: refused like {@see updatePbxTenant()} for now.
+     * Needs the server owner's switch, like {@see updatePbxTenant()}.
      *
      * @return array<string, mixed>
      */

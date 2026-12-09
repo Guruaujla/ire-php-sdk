@@ -17,7 +17,7 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
   `delete()` for extensions, numbers, ring groups, IVRs, conferences, queues,
   queue agents and voicemail boxes; `createPbxTenant()`;
   `deleteVoicemailMessage()`; `updatePbxTenant()` and `deletePbxTenant()`
-  (operator only, refused for now). Each answers the outcome (`200` finished,
+  (need the server owner's switch, set by an app owner in the developer portal). Each answers the outcome (`200` finished,
   `202` running); `operation()` and `waitFor()` poll it by `job_id`, and
   `isFinished()` and `isOutcomeUnknown()` read it. The constructor takes an
   optional sleep seam for `waitFor()`.
