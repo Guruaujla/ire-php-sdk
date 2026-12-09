@@ -253,4 +253,165 @@ final class TelephonyTest extends TestCase
             self::assertSame(5, $e->retryAfterSeconds);
         }
     }
+
+    /** @return array<string, mixed> */
+    private static function outcome(string $status = 'completed'): array
+    {
+        return [
+            'job_id' => 'job_1',
+            'operation' => 'extensions.create',
+            'connection_id' => 'conn_1',
+            'provider_key' => 'fusionpbx',
+            'status' => $status,
+            'idempotent_replay' => false,
+            'polling_url' => '/v1/telephony/operations/job_1?tenant_id=t1',
+            'result' => null,
+            'error' => null,
+        ];
+    }
+
+    public function testCreateSendsTheIdempotencyKeyHeaderAndBody(): void
+    {
+        $transport = new ScriptedTransport([Clients::json(200, self::outcome())]);
+        $out = (new Telephony(Clients::client($transport)))->create('t1', 'conn_1', 'acme', 'extensions', 'idem-0001', ['number' => '201', 'name' => 'Desk']);
+
+        self::assertSame('completed', $out['status']);
+        self::assertSame('POST', $transport->requests[0]->getMethod());
+        self::assertSame(self::C . '/pbx-tenants/acme/extensions?tenant_id=t1', $transport->target(0));
+        self::assertSame('idem-0001', $transport->requests[0]->getHeaderLine('Idempotency-Key'));
+        self::assertStringContainsString('application/json', $transport->requests[0]->getHeaderLine('Content-Type'));
+        self::assertSame(['number' => '201', 'name' => 'Desk'], $transport->body(0));
+    }
+
+    public function testCreatePbxTenantAnswersA202(): void
+    {
+        $transport = new ScriptedTransport([Clients::json(202, self::outcome('processing'))]);
+        $out = (new Telephony(Clients::client($transport)))->createPbxTenant('t1', 'conn_1', 'idem-0002', ['name' => 'Acme']);
+
+        self::assertFalse(Telephony::isFinished($out));
+        self::assertSame(self::C . '/pbx-tenants?tenant_id=t1', $transport->target(0));
+    }
+
+    public function testUpdateWithAnEmptyBodySendsAnObject(): void
+    {
+        $transport = new ScriptedTransport([Clients::json(200, self::outcome())]);
+        (new Telephony(Clients::client($transport)))->update('t1', 'conn_1', 'acme', 'ring-groups', 'a/b', 'idem-0003', []);
+
+        self::assertSame('PATCH', $transport->requests[0]->getMethod());
+        self::assertSame(self::C . '/pbx-tenants/acme/ring-groups/a%2Fb?tenant_id=t1', $transport->target(0));
+        self::assertSame('{}', (string) $transport->requests[0]->getBody());
+    }
+
+    public function testDeletesAndTheirPaths(): void
+    {
+        $transport = new ScriptedTransport(array_fill(0, 4, Clients::json(200, self::outcome())));
+        $telephony = new Telephony(Clients::client($transport));
+        $telephony->delete('t1', 'conn_1', 'acme', 'queue-agents', 'q1:201', 'idem-0004');
+        $telephony->deletePbxTenant('t1', 'conn_1', 'acme', '1007', 'idem-0005');
+        $telephony->updatePbxTenant('t1', 'conn_1', 'acme', 'idem-0006', ['name' => 'A']);
+        $telephony->deleteVoicemailMessage('t1', 'conn_1', 'acme', '201', 'msg 1', 'idem-0007');
+
+        self::assertSame('DELETE', $transport->requests[0]->getMethod());
+        self::assertSame(self::C . '/pbx-tenants/acme/queue-agents/q1%3A201?tenant_id=t1', $transport->target(0));
+        self::assertSame('', (string) $transport->requests[0]->getBody());
+        self::assertSame(self::C . '/pbx-tenants/acme?tenant_id=t1&confirm_code=1007', $transport->target(1));
+        self::assertSame('PATCH', $transport->requests[2]->getMethod());
+        self::assertSame(self::C . '/pbx-tenants/acme/extensions/201/voicemail/messages/msg%201?tenant_id=t1', $transport->target(3));
+    }
+
+    /** @return iterable<string, array{string, string, array<string, mixed>}> */
+    public static function badWrites(): iterable
+    {
+        yield 'short key' => ['extensions', 'short', ['number' => '1']];
+        yield 'key with space' => ['extensions', 'has space 1', ['number' => '1']];
+        yield 'key too long' => ['extensions', str_repeat('k', 129), ['number' => '1']];
+        yield 'non-ASCII key' => ['extensions', "idem-\u{e9}-0001", ['number' => '1']];
+        yield 'read-only resource' => ['cdrs', 'idem-0008', ['number' => '1']];
+    }
+
+    /** @param array<string, mixed> $body */
+    #[\PHPUnit\Framework\Attributes\DataProvider('badWrites')]
+    public function testBadWritesAreRefusedBeforeSending(string $resource, string $key, array $body): void
+    {
+        $transport = new ScriptedTransport([]);
+        try {
+            (new Telephony(Clients::client($transport)))->create('t1', 'conn_1', 'acme', $resource, $key, $body);
+            self::fail('expected a refusal');
+        } catch (\InvalidArgumentException) {
+            self::assertSame([], $transport->requests);
+        }
+    }
+
+    public function testAListBodyIsRefusedBeforeSending(): void
+    {
+        $transport = new ScriptedTransport([]);
+        $this->expectException(\InvalidArgumentException::class);
+        try {
+            /** @phpstan-ignore argument.type (a caller without static analysis) */
+            (new Telephony(Clients::client($transport)))->create('t1', 'conn_1', 'acme', 'extensions', 'idem-0009', ['number']);
+        } finally {
+            self::assertSame([], $transport->requests);
+        }
+    }
+
+    public function testA128CharacterKeyIsSent(): void
+    {
+        $transport = new ScriptedTransport([Clients::json(200, self::outcome())]);
+        (new Telephony(Clients::client($transport)))->delete('t1', 'conn_1', 'acme', 'dids', 'd1', str_repeat('k', 128));
+
+        self::assertSame(str_repeat('k', 128), $transport->requests[0]->getHeaderLine('Idempotency-Key'));
+    }
+
+    public function testARefusedWriteThrowsItsProblem(): void
+    {
+        $transport = new ScriptedTransport([Clients::json(422, ['code' => 'telephony.validation_failed', 'fields' => 'password'])]);
+        try {
+            (new Telephony(Clients::client($transport)))->create('t1', 'conn_1', 'acme', 'extensions', 'idem-0010', ['number' => '201']);
+            self::fail('expected a problem');
+        } catch (RuntimeProblemException $e) {
+            self::assertSame('telephony.validation_failed', $e->problemCode);
+        }
+    }
+
+    public function testOperationReadsByJobId(): void
+    {
+        $transport = new ScriptedTransport([Clients::json(200, self::outcome())]);
+        (new Telephony(Clients::client($transport)))->operation('t1', 'job 1');
+
+        self::assertSame('/v1/telephony/operations/job%201?tenant_id=t1', $transport->target(0));
+    }
+
+    public function testWaitForWaitsOutA503(): void
+    {
+        $transport = new ScriptedTransport([
+            Clients::json(200, self::outcome('queued')),
+            Clients::json(503, ['code' => 'telephony.state_unavailable'], ['Retry-After' => '2']),
+            Clients::json(200, self::outcome()),
+        ]);
+        $sleeps = [];
+        $telephony = new Telephony(Clients::client($transport), static function (float $s) use (&$sleeps): void {
+            $sleeps[] = $s;
+        });
+
+        self::assertSame('completed', $telephony->waitFor('t1', 'job_1')['status']);
+        self::assertCount(3, $transport->requests);
+        self::assertSame([1.0, 2.0], $sleeps);
+    }
+
+    public function testWaitForReturnsTheLastReadAtTheDeadline(): void
+    {
+        $transport = new ScriptedTransport([Clients::json(200, self::outcome('processing'))]);
+        $telephony = new Telephony(Clients::client($transport), static function (float $s): void {});
+
+        self::assertSame('processing', $telephony->waitFor('t1', 'job_1', 0)['status']);
+    }
+
+    public function testOutcomeUnknown(): void
+    {
+        $unknown = ['status' => 'failed', 'error' => ['code' => 'telephony.outcome_unknown']];
+
+        self::assertTrue(Telephony::isFinished($unknown));
+        self::assertTrue(Telephony::isOutcomeUnknown($unknown));
+        self::assertFalse(Telephony::isOutcomeUnknown(self::outcome()));
+    }
 }

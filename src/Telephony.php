@@ -6,6 +6,7 @@ namespace Ezee\IntegrationRuntime;
 
 use Ezee\IntegrationRuntime\Exception\RuntimeProblemException;
 use Ezee\IntegrationRuntime\Internal\ResponseReader;
+use Psr\Http\Client\NetworkExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
 
 /**
@@ -26,6 +27,17 @@ use Psr\Http\Message\ResponseInterface;
  *    (up to 100 MiB) before returning. Send one `range` to resume.
  * 5. {@see settings()} and {@see updateSettings()} hold the write switch (off
  *    by default) and the declared server version.
+ * 6. Writes ({@see create()}, {@see update()}, {@see delete()},
+ *    {@see createPbxTenant()}, {@see deleteVoicemailMessage()}) need the
+ *    write switch on and an idempotency key. Each answers the write's
+ *    outcome: `200` when it finished within about 10 seconds, else `202`;
+ *    then {@see waitFor()} its `job_id`. A write is sent to the PBX at most
+ *    once. The same key and request answer the same write; when it ended
+ *    `telephony.outcome_unknown` ({@see isOutcomeUnknown()}), send it again
+ *    with the SAME key: the runtime reads the object back and never sends it
+ *    twice. After any other failure, also retry once with the same key
+ *    before using a new one: only the same `job_id` answered again
+ *    (`idempotent_replay`) proves nothing reached the PBX.
  *
  * A non-2xx answer throws {@see RuntimeProblemException}; branch on its
  * problem code.
@@ -47,9 +59,29 @@ final class Telephony
         'queue-agents', 'voicemail-boxes',
     ];
 
+    /** PBX tenant resources with create, update and delete. */
+    public const WRITE_RESOURCES = self::GET_RESOURCES;
+
+    /** The `status` values of a finished write. */
+    public const TERMINAL_STATUSES = ['completed', 'failed'];
+
     private const VERSION = '/\A\d{1,5}(\.\d{1,5}){0,3}\z/';
 
-    public function __construct(private readonly Client $client) {}
+    private const IDEMPOTENCY_KEY = '/\A[\x21-\x7e]{8,128}\z/';
+
+    private readonly \Closure $sleep;
+
+    /** @param (\Closure(float): void)|null $sleep testing seam for {@see waitFor()} */
+    public function __construct(private readonly Client $client, ?\Closure $sleep = null)
+    {
+        $this->sleep = $sleep ?? static function (float $seconds): void {
+            if ($seconds >= 1.0 && floor($seconds) === $seconds) {
+                sleep((int) $seconds);
+            } else {
+                usleep((int) ($seconds * 1_000_000));
+            }
+        };
+    }
 
     /**
      * Connect a PBX server with its host and API key
@@ -343,6 +375,224 @@ final class Telephony
             $tenantId,
             self::tenantBase($connectionId, $pbxTenant) . '/extensions/' . rawurlencode($extension) . '/voicemail/messages/' . rawurlencode($message) . '/audio',
             $range,
+        );
+    }
+
+    /**
+     * Create a resource in a PBX tenant
+     * (`POST .../pbx-tenants/{pbx_tenant}/<resource>`), e.g. an extension
+     * `['number' => '201', 'name' => 'Front desk']`. Answers the write's
+     * outcome; `result.id` is the PBX's id of the new object.
+     *
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    public function create(string $tenantId, string $connectionId, string $pbxTenant, string $resource, string $idempotencyKey, array $body): array
+    {
+        self::requireOneOf('resource', $resource, self::WRITE_RESOURCES);
+
+        return $this->write($tenantId, 'POST', self::tenantBase($connectionId, $pbxTenant) . '/' . $resource, $idempotencyKey, $body);
+    }
+
+    /**
+     * Change a resource (`PATCH .../<resource>/{id}`). Fields left out keep
+     * their value.
+     *
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    public function update(string $tenantId, string $connectionId, string $pbxTenant, string $resource, string $id, string $idempotencyKey, array $body): array
+    {
+        self::requireOneOf('resource', $resource, self::WRITE_RESOURCES);
+        ResponseReader::requireNonEmpty('id', $id);
+
+        return $this->write($tenantId, 'PATCH', self::tenantBase($connectionId, $pbxTenant) . '/' . $resource . '/' . rawurlencode($id), $idempotencyKey, $body);
+    }
+
+    /**
+     * Delete a resource (`DELETE .../<resource>/{id}`).
+     *
+     * @return array<string, mixed>
+     */
+    public function delete(string $tenantId, string $connectionId, string $pbxTenant, string $resource, string $id, string $idempotencyKey): array
+    {
+        self::requireOneOf('resource', $resource, self::WRITE_RESOURCES);
+        ResponseReader::requireNonEmpty('id', $id);
+
+        return $this->write($tenantId, 'DELETE', self::tenantBase($connectionId, $pbxTenant) . '/' . $resource . '/' . rawurlencode($id), $idempotencyKey, null);
+    }
+
+    /**
+     * Create a PBX tenant on the server (`POST .../pbx-tenants`). PBXware
+     * takes about 90 seconds: expect a `202` and {@see waitFor()} it.
+     *
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    public function createPbxTenant(string $tenantId, string $connectionId, string $idempotencyKey, array $body): array
+    {
+        return $this->write($tenantId, 'POST', self::base($connectionId) . '/pbx-tenants', $idempotencyKey, $body);
+    }
+
+    /**
+     * Change a PBX tenant. Operator only: refused with `422
+     * telephony.capability_not_supported` (reason `operator_grant_required`)
+     * for now.
+     *
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    public function updatePbxTenant(string $tenantId, string $connectionId, string $pbxTenant, string $idempotencyKey, array $body): array
+    {
+        return $this->write($tenantId, 'PATCH', self::tenantBase($connectionId, $pbxTenant), $idempotencyKey, $body);
+    }
+
+    /**
+     * Delete a PBX tenant; refused unless `$confirmCode` is its current code.
+     * Operator only: refused like {@see updatePbxTenant()} for now.
+     *
+     * @return array<string, mixed>
+     */
+    public function deletePbxTenant(string $tenantId, string $connectionId, string $pbxTenant, string $confirmCode, string $idempotencyKey): array
+    {
+        ResponseReader::requireNonEmpty('confirmCode', $confirmCode);
+
+        return $this->write($tenantId, 'DELETE', self::tenantBase($connectionId, $pbxTenant), $idempotencyKey, null, ['confirm_code' => $confirmCode]);
+    }
+
+    /**
+     * Delete one voicemail message of an extension.
+     *
+     * @return array<string, mixed>
+     */
+    public function deleteVoicemailMessage(string $tenantId, string $connectionId, string $pbxTenant, string $extension, string $message, string $idempotencyKey): array
+    {
+        ResponseReader::requireNonEmpty('extension', $extension);
+        ResponseReader::requireNonEmpty('message', $message);
+
+        return $this->write(
+            $tenantId,
+            'DELETE',
+            self::tenantBase($connectionId, $pbxTenant) . '/extensions/' . rawurlencode($extension) . '/voicemail/messages/' . rawurlencode($message),
+            $idempotencyKey,
+            null,
+        );
+    }
+
+    /**
+     * Read a write's outcome by its `job_id` (`GET /v1/telephony/operations/{job_id}`).
+     *
+     * @return array<string, mixed>
+     */
+    public function operation(string $tenantId, string $jobId): array
+    {
+        ResponseReader::requireNonEmpty('tenantId', $tenantId);
+        ResponseReader::requireNonEmpty('jobId', $jobId);
+
+        return ResponseReader::json($this->client->send(
+            'GET',
+            ResponseReader::query('/v1/telephony/operations/' . rawurlencode($jobId), ['tenant_id' => $tenantId]),
+        ));
+    }
+
+    /**
+     * Poll a write until it finished, or until `$timeoutSeconds` passed.
+     * Returns the last outcome read: check {@see isFinished()}. A 429, a 5xx
+     * or a network failure on a read is waited out against the deadline;
+     * other refusals throw {@see RuntimeProblemException}. Polls with the
+     * client's 429 retries disabled.
+     *
+     * @return array<string, mixed>
+     */
+    public function waitFor(string $tenantId, string $jobId, int $timeoutSeconds = 180, float $intervalSeconds = 1.0): array
+    {
+        ResponseReader::requireNonEmpty('tenantId', $tenantId);
+        ResponseReader::requireNonEmpty('jobId', $jobId);
+        $poller = new self($this->client->withoutRetry(), $this->sleep);
+        $deadline = microtime(true) + max(0, $timeoutSeconds);
+        $interval = max(0.5, $intervalSeconds);
+        $last = null;
+        while (true) {
+            $transient = null;
+            try {
+                $last = $poller->operation($tenantId, $jobId);
+                if (self::isFinished($last)) {
+                    return $last;
+                }
+                $delay = $interval;
+            } catch (RuntimeProblemException $problem) {
+                if ($problem->httpStatus !== 429 && $problem->httpStatus < 500) {
+                    throw $problem;
+                }
+                $transient = $problem;
+                $delay = (float) max($interval, $problem->retryAfterSeconds ?? 0);
+            } catch (NetworkExceptionInterface $transport) {
+                $transient = $transport;
+                $delay = $interval;
+            }
+            if (microtime(true) + $delay > $deadline) {
+                if ($last === null) {
+                    throw $transient ?? new \LogicException('unreachable: no read and no error');
+                }
+
+                return $last;
+            }
+            ($this->sleep)($delay);
+            $interval = min($interval * 1.5, 15.0);
+        }
+    }
+
+    /**
+     * Whether a write's outcome is final (`completed` or `failed`).
+     *
+     * @param array<string, mixed> $outcome
+     */
+    public static function isFinished(array $outcome): bool
+    {
+        return in_array($outcome['status'] ?? null, self::TERMINAL_STATUSES, true);
+    }
+
+    /**
+     * Whether a finished write's result is unknown
+     * (`telephony.outcome_unknown`): it may or may not have reached the PBX.
+     * Send the same request again with the SAME idempotency key: the runtime
+     * reads the object back and never sends the write twice. Other failures
+     * need the same check before a new key (see the class docs).
+     *
+     * @param array<string, mixed> $outcome
+     */
+    public static function isOutcomeUnknown(array $outcome): bool
+    {
+        $error = $outcome['error'] ?? null;
+
+        return is_array($error) && ($error['code'] ?? null) === 'telephony.outcome_unknown';
+    }
+
+    /**
+     * @param array<mixed>|null     $body
+     * @param array<string, string> $query
+     * @return array<string, mixed>
+     */
+    private function write(string $tenantId, string $method, string $path, string $idempotencyKey, ?array $body, array $query = []): array
+    {
+        ResponseReader::requireNonEmpty('tenantId', $tenantId);
+        if (preg_match(self::IDEMPOTENCY_KEY, $idempotencyKey) !== 1) {
+            throw new \InvalidArgumentException('idempotencyKey must be 8 to 128 printable ASCII characters without spaces');
+        }
+        if ($body !== null && array_is_list($body) && $body !== []) {
+            throw new \InvalidArgumentException('body must be an array of the resource\'s fields, keyed by name');
+        }
+        // An empty PHP array would encode as a JSON list: send an object.
+        $payload = $body === null ? null : ($body === [] ? '{}' : $body);
+
+        return ResponseReader::json(
+            $this->client->send(
+                $method,
+                ResponseReader::query($path, ['tenant_id' => $tenantId, ...$query]),
+                $payload,
+                ['Idempotency-Key' => $idempotencyKey],
+            ),
+            [200, 202],
         );
     }
 

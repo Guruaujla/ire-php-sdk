@@ -12,7 +12,15 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
   `pbxTenants()`, `pbxTenant()`, `list()`, `get()`, `sipCredentials()`,
   `voicemailMessages()`, `stats()`, and the audio downloads
   `recordingAudio()` and `voicemailAudio()` (PSR-7 response, optional
-  `Range`). Writes come in a later release.
+  `Range`). Writes (the write switch must be on; every write takes an
+  idempotency key, sent as `Idempotency-Key`): `create()`, `update()` and
+  `delete()` for extensions, numbers, ring groups, IVRs, conferences, queues,
+  queue agents and voicemail boxes; `createPbxTenant()`;
+  `deleteVoicemailMessage()`; `updatePbxTenant()` and `deletePbxTenant()`
+  (operator only, refused for now). Each answers the outcome (`200` finished,
+  `202` running); `operation()` and `waitFor()` poll it by `job_id`, and
+  `isFinished()` and `isOutcomeUnknown()` read it. The constructor takes an
+  optional sleep seam for `waitFor()`.
 - `Accounting::createRefund()` and `createCreditMemo()` docblocks:
   `expected_totals.tax_rounding` `remainder` (QuickBooks, where the capability
   feature `tax.rounding_remainder` is supported), and the new feature in
