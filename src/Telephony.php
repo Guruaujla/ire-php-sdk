@@ -490,10 +490,11 @@ final class Telephony
         ResponseReader::requireNonEmpty('tenantId', $tenantId);
         ResponseReader::requireNonEmpty('jobId', $jobId);
 
+        // 202 while the write is running, 200 once final.
         return ResponseReader::json($this->client->send(
             'GET',
             ResponseReader::query('/v1/telephony/operations/' . rawurlencode($jobId), ['tenant_id' => $tenantId]),
-        ));
+        ), [200, 202]);
     }
 
     /**

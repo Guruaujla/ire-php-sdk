@@ -384,7 +384,7 @@ final class TelephonyTest extends TestCase
     public function testWaitForWaitsOutA503(): void
     {
         $transport = new ScriptedTransport([
-            Clients::json(200, self::outcome('queued')),
+            Clients::json(202, self::outcome('queued')),
             Clients::json(503, ['code' => 'telephony.state_unavailable'], ['Retry-After' => '2']),
             Clients::json(200, self::outcome()),
         ]);
@@ -400,7 +400,7 @@ final class TelephonyTest extends TestCase
 
     public function testWaitForReturnsTheLastReadAtTheDeadline(): void
     {
-        $transport = new ScriptedTransport([Clients::json(200, self::outcome('processing'))]);
+        $transport = new ScriptedTransport([Clients::json(202, self::outcome('processing'))]);
         $telephony = new Telephony(Clients::client($transport), static function (float $s): void {});
 
         self::assertSame('processing', $telephony->waitFor('t1', 'job_1', 0)['status']);
