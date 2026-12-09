@@ -4,6 +4,15 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
 ## Unreleased
 
+- New `Telephony` (`/v1/telephony/*`, PBX servers: FusionPBX and PBXware),
+  not available in production yet: `connect()` (server host and API key,
+  optional `version`, `minVersions`, `requiredCapabilities`),
+  `connectSession()` and `connectResult()` (hosted form), `settings()` and
+  `updateSettings()` (write switch, declared version), `capabilities()`,
+  `pbxTenants()`, `pbxTenant()`, `list()`, `get()`, `sipCredentials()`,
+  `voicemailMessages()`, `stats()`, and the audio downloads
+  `recordingAudio()` and `voicemailAudio()` (PSR-7 response, optional
+  `Range`). Writes come in a later release.
 - `Accounting::createRefund()` and `createCreditMemo()` docblocks:
   `expected_totals.tax_rounding` `remainder` (QuickBooks, where the capability
   feature `tax.rounding_remainder` is supported), and the new feature in
