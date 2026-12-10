@@ -2,7 +2,12 @@
 
 Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
-## Unreleased
+## 1.19.0 (2026-12-10)
+
+In production, only the Telephony reads are live: `connect()`, `connectSession()`,
+`connectResult()`, `settings()`, `updateSettings()`, `capabilities()`, the reads
+and the audio downloads. `sipCredentials()`, the writes and the onboarding jobs
+are refused there until they are switched on (see the API changelog).
 
 - Telephony operation reads accept `202` (the write is still running) as well
   as `200`; a failed write's `error` carries `may_have_been_sent`, `fields`
@@ -10,8 +15,7 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 - `Telephony::mayHaveBeenSent()`, `Telephony::partiallyAppliedId()` and `Telephony::errorFields()` read a failed write's outcome: same key again (a missing
   `may_have_been_sent` counts as true), the object to finish with an update,
   and the fields to fix.
-- New `Telephony` (`/v1/telephony/*`, PBX servers: FusionPBX and PBXware),
-  not available in production yet: `connect()` (server host and API key,
+- New `Telephony` (`/v1/telephony/*`, PBX servers: FusionPBX and PBXware): `connect()` (server host and API key,
   optional `version`, `minVersions`, `requiredCapabilities`),
   `connectSession()` and `connectResult()` (hosted form), `settings()` and
   `updateSettings()` (write switch, declared version), `capabilities()`,
