@@ -237,6 +237,7 @@ final class RuntimeProblemException extends \RuntimeException
         'accounting.multiple_accounting_connections' => 'connection_changed',
         'accounting.connection_exists' => 'connection_changed',
         'accounting.reconnect_required' => 'connection_changed',
+        'connection.read_only' => 'connection_changed',
     ];
 
     /**
@@ -355,6 +356,14 @@ final class RuntimeProblemException extends \RuntimeException
         if ($code === 'connection.recovery_pending') {
             // In-doubt writes must be settled by the operator before a disconnect.
             return self::ASK_OPERATOR;
+        }
+        if ($code === 'connection.read_only') {
+            // A read-only connection: reconnect it with full access, then resend.
+            return self::FIX_SETUP;
+        }
+        if ($code === 'connect.access_change_blocked') {
+            // Writes are still in flight; connect read-only again once they finish.
+            return self::RETRY_SAME_REQUEST;
         }
         if ($this->httpStatus === 409 && $code === 'recipe_version_retired') {
             return self::FIX_REQUEST;

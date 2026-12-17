@@ -230,6 +230,32 @@ final class CalendarTest extends TestCase
         self::assertSame('state-1', $body['state']);
     }
 
+    public function testStartSendsReadAccessForAccountingProviders(): void
+    {
+        $transport = new ScriptedTransport([Clients::json(201, self::session('conn_1')), Clients::json(201, self::session('conn_1'))]);
+        $connections = new Connections(Clients::client($transport));
+        $connections->start('t1', 'https://app.test/return', 'state-1', 'xero', access: 'read');
+        $connections->start('t1', 'https://app.test/return', 'state-1', 'quickbooks');
+
+        self::assertSame('read', self::body($transport, 0)['access']);
+        self::assertArrayNotHasKey('access', self::body($transport, 1));
+    }
+
+    public function testStartRefusesBadAccessBeforeSending(): void
+    {
+        $transport = new ScriptedTransport([]);
+        $connections = new Connections(Clients::client($transport));
+        foreach ([['quickbooks', 'write'], ['google-meet', 'read']] as [$provider, $access]) {
+            try {
+                $connections->start('t1', 'https://app.test/return', 'state-1', $provider, access: $access);
+                self::fail('expected InvalidArgumentException for ' . $provider . '/' . $access);
+            } catch (\InvalidArgumentException $e) {
+                self::assertStringContainsString('access', $e->getMessage());
+            }
+        }
+        self::assertCount(0, $transport->requests);
+    }
+
     public function testConnectSendsTrimmedPrincipalLabel(): void
     {
         $transport = new ScriptedTransport([Clients::json(201, self::session('grant_1'))]);

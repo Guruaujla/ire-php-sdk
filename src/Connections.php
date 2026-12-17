@@ -25,6 +25,12 @@ final class Connections
     /** Providers whose connections belong to one person: connect-session needs `principal_ref`. */
     public const PER_USER_PROVIDER_KEYS = ['google-calendar', 'google-mail'];
 
+    /** Connection access modes: 'read' refuses every write with `connection.read_only`. */
+    public const ACCESS_MODES = ['full', 'read'];
+
+    /** Providers that accept `access: 'read'`. */
+    public const READ_ACCESS_PROVIDER_KEYS = ['quickbooks', 'xero'];
+
     public function __construct(private readonly Client $client) {}
 
     /**
@@ -38,9 +44,13 @@ final class Connections
      * @param string|null $principalLabel optional display name for that person (1-120
      *   characters), shown in the developer portal and on connection reads; only with
      *   $principalRef. A later connect with a label replaces it; null keeps it.
+     * @param string|null $access 'read' connects read-only: the runtime refuses every
+     *   write on the connection with `connection.read_only` (QuickBooks and Xero only).
+     *   'full' (or null on a first connect) allows writes; null on a reconnect keeps the
+     *   connection's current mode.
      * @return array{session_id: string, authorize_url: string, expires_at: int, connection_id: string|null}
      */
-    public function start(string $tenantId, string $returnUrl, string $state, string $providerKey = 'quickbooks', ?string $principalRef = null, ?string $principalLabel = null): array
+    public function start(string $tenantId, string $returnUrl, string $state, string $providerKey = 'quickbooks', ?string $principalRef = null, ?string $principalLabel = null, ?string $access = null): array
     {
         ResponseReader::requireNonEmpty('tenantId', $tenantId);
         ResponseReader::requireNonEmpty('returnUrl', $returnUrl);
@@ -58,6 +68,12 @@ final class Connections
         if ($principalLabel !== null && ($principalRef === null || trim($principalLabel) === '' || Signer::utf16Length(trim($principalLabel)) > 120)) {
             throw new \InvalidArgumentException('principalLabel (1-120 characters) is accepted only with principalRef');
         }
+        if ($access !== null && ! in_array($access, self::ACCESS_MODES, true)) {
+            throw new \InvalidArgumentException('access must be one of ' . implode(', ', self::ACCESS_MODES));
+        }
+        if ($access === 'read' && ! in_array($providerKey, self::READ_ACCESS_PROVIDER_KEYS, true)) {
+            throw new \InvalidArgumentException('access read is only accepted for ' . implode(', ', self::READ_ACCESS_PROVIDER_KEYS));
+        }
         $request = [
             'tenant_id' => $tenantId,
             'provider_key' => $providerKey,
@@ -69,6 +85,9 @@ final class Connections
         }
         if ($principalLabel !== null) {
             $request['principal_label'] = trim($principalLabel);
+        }
+        if ($access !== null) {
+            $request['access'] = $access;
         }
         $body = ResponseReader::json($this->client->send('POST', '/v1/connections/connect-session', $request), [200, 201]);
         $sessionId = $body['session_id'] ?? null;

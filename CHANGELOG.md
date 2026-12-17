@@ -2,6 +2,17 @@
 
 Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
+## Unreleased
+
+- `Connections::start()` takes an `access` argument: `'read'` connects a
+  QuickBooks or Xero connection read-only (every write is refused with
+  `connection.read_only`); `null` on a reconnect keeps the current mode.
+  `Connections::ACCESS_MODES` and `Connections::READ_ACCESS_PROVIDER_KEYS`
+  list the values.
+- Decision table: `connection.read_only` (fix setup; resend after a reconnect
+  with full access), `connect.access_change_blocked` (retry the same request
+  once in-flight writes finish) and `connect.access_not_supported`.
+
 ## 1.19.0 (2026-12-10)
 
 In production, only the Telephony reads are live: `connect()`, `connectSession()`,
