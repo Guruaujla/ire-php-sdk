@@ -11,7 +11,9 @@ use Ezee\IntegrationRuntime\Internal\ResponseReader;
  * integrations screen that shows a newly added provider without a code change.
  *
  * Each provider is `['provider_key' => 'xero', 'display_name' => 'Xero',
- * 'category' => 'accounting', 'enabled' => true]`. `category` names the
+ * 'logo_url' => 'https://…/provider-logos/xero.svg', 'category' => 'accounting',
+ * 'enabled' => true]`. `logo_url` is an SVG your product's browser can load
+ * directly, or null when the runtime has no logo for the provider. `category` names the
  * unified API that serves it (`accounting` today; `meetings` and `calendar`
  * as they ship; treat an unknown category as one your product does not use
  * yet). `enabled` is true when your app is set up for it, so you can offer
