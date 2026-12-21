@@ -182,6 +182,23 @@ final class TelephonyTest extends TestCase
         self::assertSame(self::C . '/pbx-tenants/5/stats?tenant_id=t1&start=2026-12-01T00%3A00%3A00Z&end=2026-12-02T00%3A00%3A00Z', $transport->target(5));
     }
 
+    public function testListsPackagesTrunksAndGreetings(): void
+    {
+        $transport = new ScriptedTransport([
+            Clients::json(200, self::page()),
+            Clients::json(200, self::page()),
+            Clients::json(200, self::page()),
+        ]);
+        $telephony = new Telephony(Clients::client($transport));
+        $telephony->packages('t1', 'conn_1', 10);
+        $telephony->list('t1', 'conn_1', '5', 'trunks');
+        $telephony->list('t1', 'conn_1', '5', 'greetings', ['cursor' => 'c1']);
+
+        self::assertSame(self::C . '/packages?tenant_id=t1&limit=10', $transport->target(0));
+        self::assertSame(self::C . '/pbx-tenants/5/trunks?tenant_id=t1', $transport->target(1));
+        self::assertSame(self::C . '/pbx-tenants/5/greetings?tenant_id=t1&cursor=c1', $transport->target(2));
+    }
+
     public function testListCallRecordsWithFilters(): void
     {
         $transport = new ScriptedTransport([Clients::json(200, self::page())]);

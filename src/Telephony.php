@@ -50,7 +50,7 @@ final class Telephony
     /** PBX tenant resources with a list read, as they appear in the path. */
     public const LIST_RESOURCES = [
         'extensions', 'dids', 'ring-groups', 'ivrs', 'conferences', 'queues',
-        'queue-agents', 'voicemail-boxes', 'cdrs', 'recordings',
+        'queue-agents', 'voicemail-boxes', 'cdrs', 'recordings', 'trunks', 'greetings',
     ];
 
     /** PBX tenant resources with a read by id. */
@@ -248,6 +248,17 @@ final class Telephony
     public function pbxTenants(string $tenantId, string $connectionId, ?int $limit = null, ?string $cursor = null): array
     {
         return $this->read($tenantId, self::base($connectionId) . '/pbx-tenants', ['limit' => $limit, 'cursor' => $cursor]);
+    }
+
+    /**
+     * The server's service packages (PBXware), one page: the names a PBX
+     * tenant's `package` takes. FusionPBX has none (`vendor_limitation`).
+     *
+     * @return array<string, mixed>
+     */
+    public function packages(string $tenantId, string $connectionId, ?int $limit = null, ?string $cursor = null): array
+    {
+        return $this->read($tenantId, self::base($connectionId) . '/packages', ['limit' => $limit, 'cursor' => $cursor]);
     }
 
     /**

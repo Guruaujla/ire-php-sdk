@@ -4,6 +4,11 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
 ## Unreleased
 
+- `Telephony::packages()` lists a PBXware server's service packages (the
+  values of a PBX tenant's `package`). `Telephony::LIST_RESOURCES` gains
+  `trunks` (the trunk ids a PBXware DID takes as `trunk_id`) and `greetings`
+  (FusionPBX sound files for an IVR or ring group `greeting`). Not in
+  production until the runtime's next release.
 - `WebhookEvent::CONNECTION_HEALTH_CHANGED` (`connection.health_changed`,
   opt-in): `data.connection` (`id`, `provider_key`, `health`,
   `last_error_code`) is on `$connection`; `isConnectionHealthEvent()` and
