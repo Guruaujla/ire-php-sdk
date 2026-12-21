@@ -13,8 +13,7 @@ use Psr\Http\Message\ResponseInterface;
  * The Telephony API (`/v1/telephony/*`): PBX servers (FusionPBX and PBXware)
  * connected with the customer's own server address and API key.
  *
- * Reads and single writes are live in production; onboarding jobs (workflows)
- * are not there yet and answer `403 telephony.not_available`.
+ * Reads, single writes and onboarding jobs (workflows) are live in production.
  *
  * 1. Connect: {@see connect()} (your backend sends the key) or
  *    {@see connectSession()} (the customer types it into a hosted form; read
