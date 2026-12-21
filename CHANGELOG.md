@@ -4,6 +4,11 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
 ## Unreleased
 
+- `WebhookEvent::CONNECTION_HEALTH_CHANGED` (`connection.health_changed`,
+  opt-in): `data.connection` (`id`, `provider_key`, `health`,
+  `last_error_code`) is on `$connection`; `isConnectionHealthEvent()` and
+  `connectionHealth()` (`failing` or `recovered`) read it. Not live yet: see
+  the API changelog.
 - `Connections::start()` takes an `access` argument: `'read'` connects a
   QuickBooks or Xero connection read-only (every write is refused with
   `connection.read_only`); `null` on a reconnect keeps the current mode.

@@ -8,7 +8,8 @@ namespace Ezee\IntegrationRuntime;
  * A verified delivery (schema_version 1): a `sync_job.*` event with
  * {@see $job}, `accounting.document.status_changed` with {@see $document},
  * `quickbooks.transaction.status_changed` with {@see $transaction}, a
- * `connection.*` event with {@see $connection}, or `meeting.artifacts_ready`
+ * `connection.*` event (status or `connection.health_changed`) with
+ * {@see $connection}, or `meeting.artifacts_ready`
  * with {@see $meeting}. An
  * event type this SDK version does not know yet is still accepted (forward
  * compatible): read it from {@see $payload}. Dedupe on {@see $deliveryId};
@@ -31,6 +32,14 @@ final readonly class WebhookEvent
     /** The `connection.*` event types this SDK version knows. */
     public const CONNECTION_EVENTS = [self::CONNECTION_CONNECTED, self::CONNECTION_RECONNECT_REQUIRED, self::CONNECTION_DISCONNECTED];
 
+    /**
+     * Calls to a connection's provider keep failing and the runtime paused
+     * them (`data.connection.health` = `failing`), or a real call succeeded
+     * again (`recovered`). One event per change; any provider, PBX included.
+     * Explicit-only. Keep the newest `occurred_at` per connection.
+     */
+    public const CONNECTION_HEALTH_CHANGED = 'connection.health_changed';
+
     /** A meeting's recording and transcript links: stage `available`, then `final`. Explicit-only. */
     public const MEETING_ARTIFACTS_READY = 'meeting.artifacts_ready';
 
@@ -52,7 +61,8 @@ final readonly class WebhookEvent
      * @param array<string, mixed> $document `data.document` of an accounting document event; empty otherwise
      * @param array<string, mixed> $transaction `data.transaction` of a QuickBooks transaction event; empty otherwise
      * @param array<string, mixed> $connection `data.connection` of a `connection.*` event
-     *   (id, provider_key, status, previous_status, reason); empty otherwise
+     *   (id, provider_key, status, previous_status, reason) or of `connection.health_changed`
+     *   (id, provider_key, health, last_error_code); empty otherwise
      * @param array<string, mixed> $meeting `data.meeting` of `meeting.artifacts_ready` (meeting_ref,
      *   external_ref, connection_id, provider_key, stage, status, reason, final, recordings,
      *   transcripts, checked_at); empty otherwise
@@ -89,6 +99,7 @@ final readonly class WebhookEvent
             $type === self::ACCOUNTING_DOCUMENT_STATUS_CHANGED => 'document',
             $type === self::QUICKBOOKS_TRANSACTION_STATUS_CHANGED => 'transaction',
             in_array($type, self::CONNECTION_EVENTS, true) => 'connection',
+            $type === self::CONNECTION_HEALTH_CHANGED => 'connection',
             $type === self::MEETING_ARTIFACTS_READY => 'meeting',
             str_starts_with($type, 'sync_job.') => 'sync_job',
             default => null,
@@ -152,6 +163,18 @@ final readonly class WebhookEvent
     public function connectionStatus(): ?string
     {
         return isset($this->connection['status']) && is_string($this->connection['status']) ? $this->connection['status'] : null;
+    }
+
+    /** True for `connection.health_changed`. */
+    public function isConnectionHealthEvent(): bool
+    {
+        return $this->eventType === self::CONNECTION_HEALTH_CHANGED;
+    }
+
+    /** `data.connection.health` of `connection.health_changed`: failing or recovered. */
+    public function connectionHealth(): ?string
+    {
+        return isset($this->connection['health']) && is_string($this->connection['health']) ? $this->connection['health'] : null;
     }
 
     /** `data.connection.provider_key` of a `connection.*` event, e.g. quickbooks or xero. */

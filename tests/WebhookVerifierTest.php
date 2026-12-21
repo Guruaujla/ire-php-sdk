@@ -144,6 +144,30 @@ final class WebhookVerifierTest extends TestCase
         ]);
     }
 
+    public function testParsesTheConnectionHealthEvent(): void
+    {
+        $connection = ['id' => 'conn_1', 'provider_key' => 'fusionpbx', 'health' => 'failing', 'last_error_code' => 'telephony.provider_unavailable'];
+        $event = WebhookEvent::fromArray([
+            'schema_version' => 1, 'delivery_id' => 'd10', 'event_id' => 'connection_health:0190d3e1-5a20-7a00-8b11-1c2d3e4f5a6b',
+            'event_type' => WebhookEvent::CONNECTION_HEALTH_CHANGED, 'occurred_at' => '2026-12-21T12:00:00.005Z',
+            'app_id' => 'app_erp', 'tenant_id' => 't1', 'data' => ['connection' => $connection],
+        ]);
+        self::assertTrue($event->isConnectionHealthEvent());
+        self::assertFalse($event->isConnectionEvent());
+        self::assertSame($connection, $event->connection);
+        self::assertSame('conn_1', $event->connectionId());
+        self::assertSame('fusionpbx', $event->connectionProviderKey());
+        self::assertSame('failing', $event->connectionHealth());
+        self::assertNull($event->connectionStatus());
+        self::assertSame([], $event->job);
+
+        $this->expectExceptionMessage('data.connection');
+        WebhookEvent::fromArray([
+            'delivery_id' => 'd11', 'event_id' => 'e11', 'event_type' => WebhookEvent::CONNECTION_HEALTH_CHANGED,
+            'occurred_at' => 'x', 'app_id' => 'a', 'tenant_id' => 't', 'data' => [],
+        ]);
+    }
+
     public function testParsesTheMeetingArtifactsEvent(): void
     {
         $meeting = [
