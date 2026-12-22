@@ -76,7 +76,8 @@ final class Context
 
     /**
      * The customer's balance, open invoices and latest documents, read from
-     * the provider now. Pass the `connection_id` and `provider_ref` of a
+     * the provider and kept for 15 minutes (`stale` is true while a newer one
+     * is being read). Pass the `connection_id` and `provider_ref` of a
      * {@see lookup()} match.
      *
      * Contact details are at the top level (`display_name`, `emails`,
