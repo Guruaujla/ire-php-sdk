@@ -230,6 +230,40 @@ final class WebhookVerifierTest extends TestCase
         self::verifier(1766312102)->verify('POST', '/hooks', $headers, str_replace('1250', '1251', $body));
     }
 
+    public function testVerifiesAContextRecordChangedDeliveryAndKeepsItsData(): void
+    {
+        $data = [
+            'connection_id' => 'conn_example_1', 'provider_key' => 'quickbooks',
+            'provider_account_id' => '9341458526548316', 'category' => 'accounting',
+            'record_type' => 'customer', 'provider_ref' => '58', 'sequence' => 1766300000001,
+            'change' => 'updated', 'merged_into' => null,
+        ];
+        $body = json_encode([
+            'schema_version' => 1, 'delivery_id' => '0190d3e1-7c10-7a00-9c40-2f3e4a5b6c7d',
+            'event_id' => 'conn_example_1:context.record.changed:customer:58:1766300000001',
+            'event_type' => 'context.record.changed', 'occurred_at' => '2026-12-21T10:15:02.118Z',
+            'app_id' => 'app_example', 'tenant_id' => 'tnt_example_1', 'data' => $data,
+        ], JSON_THROW_ON_ERROR);
+        $nonce = Signer::generateNonce();
+        $signature = Signer::base64UrlEncode(hash_hmac(
+            'sha256',
+            Signer::computeCanonicalPayload('POST', '/hooks', '1766312102', $nonce, $body),
+            Signer::decodeSecret(self::fixture()['secret']),
+            true,
+        ));
+        $headers = ['X-IR-Timestamp' => '1766312102', 'X-IR-Nonce' => $nonce, 'X-IR-Signature' => $signature];
+        $event = self::verifier(1766312102)->verify('POST', '/hooks', $headers, $body);
+
+        self::assertSame(WebhookEvent::CONTEXT_RECORD_CHANGED, $event->eventType);
+        self::assertSame('0190d3e1-7c10-7a00-9c40-2f3e4a5b6c7d', $event->deliveryId);
+        self::assertSame('tnt_example_1', $event->tenantId);
+        self::assertSame($data, $event->payload['data']);
+        self::assertSame([], $event->job);
+
+        $this->expectException(WebhookVerificationException::class);
+        self::verifier(1766312102)->verify('POST', '/hooks', $headers, str_replace('updated', 'deleted', $body));
+    }
+
     public function testTheTestEventIsAcceptedWithNoSection(): void
     {
         $event = WebhookEvent::fromArray([

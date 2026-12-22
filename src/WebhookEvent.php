@@ -48,6 +48,17 @@ final readonly class WebhookEvent
      */
     public const CONTEXT_INDEX_READY = 'context.index.ready';
 
+    /**
+     * A customer your app watches changed in the accounting system: read its
+     * summary again with {@see Context::summary()}. `data` carries
+     * `connection_id`, `provider_key`, `provider_account_id`, `category`,
+     * `record_type`, `provider_ref`, `sequence`, `change` (`updated`,
+     * `merged`, `deactivated` or `deleted`) and `merged_into`. Skip an event
+     * whose `sequence` is not higher than the last one handled for that
+     * customer. Explicit-only.
+     */
+    public const CONTEXT_RECORD_CHANGED = 'context.record.changed';
+
     /** A meeting's recording and transcript links: stage `available`, then `final`. Explicit-only. */
     public const MEETING_ARTIFACTS_READY = 'meeting.artifacts_ready';
 

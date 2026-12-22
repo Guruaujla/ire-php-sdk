@@ -2,6 +2,11 @@
 
 Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
+## Unreleased
+
+- `WebhookEvent::CONTEXT_RECORD_CHANGED` (`context.record.changed`, opt-in): a
+  watched customer changed in the accounting system. Not in production yet.
+
 ## 1.20.0 (2026-12-22)
 
 In production, everything here is live except the `Context` class and
