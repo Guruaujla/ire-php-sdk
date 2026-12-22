@@ -1,0 +1,109 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Ezee\IntegrationRuntime;
+
+use Ezee\IntegrationRuntime\Internal\ResponseReader;
+
+/**
+ * The Context API (`/v1/context/*`): which customer a phone number or email
+ * address belongs to in the tenant's connected business systems.
+ *
+ * {@see lookup()} answers from an index the runtime keeps per connection, so
+ * it makes no provider call. The first lookup on a connection starts building
+ * its index and answers `unavailable` with `index_not_ready` until it is
+ * built: try again after `retry_after` seconds, or listen for the opt-in
+ * `context.index.ready` webhook ({@see WebhookEvent::CONTEXT_INDEX_READY}).
+ */
+final class Context
+{
+    /** At most this many phones, and this many emails, in one lookup. */
+    public const LOOKUP_MAX_INPUTS = 10;
+
+    public function __construct(private readonly Client $client) {}
+
+    /**
+     * Find who the phones and emails belong to.
+     *
+     * The answer has one entry in `results` per connection: `connection_id`,
+     * `provider_key`, `category`, `status` (`matched`, `ambiguous`, `none` or
+     * `unavailable`; treat an unknown value as `unavailable`), `reason`,
+     * `retry_after`, `matches` (`provider_ref`, `display_name`, `active`,
+     * `parent_ref`, `matched_on`) and `more`. `invalid` lists the inputs that
+     * are not a valid phone number or email address, by position.
+     *
+     * @param array<string>      $phones        up to 10 numbers: E.164, or local to $defaultRegion
+     * @param array<string>      $emails        up to 10 addresses
+     * @param string|null        $defaultRegion ISO region (`CA`) for phones without a country code
+     * @param array<string>|null $categories    categories to look in; null = all supported (today `accounting`)
+     *
+     * @return array<string, mixed>
+     */
+    public function lookup(
+        string $tenantId,
+        array $phones = [],
+        array $emails = [],
+        ?string $defaultRegion = null,
+        ?array $categories = null,
+    ): array {
+        ResponseReader::requireNonEmpty('tenantId', $tenantId);
+        if ($phones === [] && $emails === []) {
+            throw new \InvalidArgumentException('give at least one phone or email');
+        }
+        if (count($phones) > self::LOOKUP_MAX_INPUTS || count($emails) > self::LOOKUP_MAX_INPUTS) {
+            throw new \InvalidArgumentException(sprintf(
+                'give at most %1$d phones and %1$d emails',
+                self::LOOKUP_MAX_INPUTS,
+            ));
+        }
+        $body = ['tenant_id' => $tenantId];
+        if ($phones !== []) {
+            $body['phones'] = array_values($phones);
+        }
+        if ($emails !== []) {
+            $body['emails'] = array_values($emails);
+        }
+        if ($defaultRegion !== null) {
+            $body['default_region'] = $defaultRegion;
+        }
+        if ($categories !== null) {
+            $body['categories'] = array_values($categories);
+        }
+
+        return ResponseReader::json($this->client->send('POST', '/v1/context/lookups', $body));
+    }
+
+    /**
+     * The customer's balance, open invoices and latest documents, read from
+     * the provider now. Pass the `connection_id` and `provider_ref` of a
+     * {@see lookup()} match.
+     *
+     * Contact details are at the top level (`display_name`, `emails`,
+     * `phones`, `url`); `accounting` holds `currency`, `balance`,
+     * `overdue_balance`, `unapplied_credit`, `open_invoice_count`,
+     * `open_invoices` (up to 5), `last_payment` and `last_invoice`. Amounts
+     * are decimal strings. `incomplete_fields` lists the paths the read could
+     * not fill. `sequence` only grows per connection: ignore a summary with a
+     * lower one than you already have.
+     *
+     * @return array<string, mixed>
+     */
+    public function summary(
+        string $tenantId,
+        string $connectionId,
+        string $providerRef,
+        string $recordType = 'customer',
+    ): array {
+        ResponseReader::requireNonEmpty('tenantId', $tenantId);
+        ResponseReader::requireNonEmpty('connectionId', $connectionId);
+        ResponseReader::requireNonEmpty('providerRef', $providerRef);
+        ResponseReader::requireNonEmpty('recordType', $recordType);
+
+        return ResponseReader::json($this->client->send('GET', ResponseReader::query(
+            '/v1/context/connections/' . rawurlencode($connectionId)
+                . '/records/' . rawurlencode($recordType) . '/' . rawurlencode($providerRef) . '/summary',
+            ['tenant_id' => $tenantId],
+        )));
+    }
+}

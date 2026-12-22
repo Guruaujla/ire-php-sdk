@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ezee\IntegrationRuntime\Tests;
 
 use Ezee\IntegrationRuntime\Exception\WebhookVerificationException;
+use Ezee\IntegrationRuntime\Signer;
 use Ezee\IntegrationRuntime\Tests\Support\Clients;
 use Ezee\IntegrationRuntime\WebhookEvent;
 use Ezee\IntegrationRuntime\WebhookVerifier;
@@ -194,6 +195,39 @@ final class WebhookVerifierTest extends TestCase
             'delivery_id' => 'd9', 'event_id' => 'e9', 'event_type' => WebhookEvent::MEETING_ARTIFACTS_READY,
             'occurred_at' => 'x', 'app_id' => 'a', 'tenant_id' => 't', 'data' => [],
         ]);
+    }
+
+    public function testVerifiesAContextIndexReadyDeliveryAndKeepsItsData(): void
+    {
+        $data = [
+            'connection_id' => 'conn_example_1', 'provider_key' => 'quickbooks',
+            'provider_account_id' => '9341458526548316', 'category' => 'accounting',
+            'record_count' => 1250, 'built_at' => '2026-12-21T10:15:02.118Z',
+        ];
+        $body = json_encode([
+            'schema_version' => 1, 'delivery_id' => '0190d3e1-7c10-7a00-9c40-2f3e4a5b6c7d',
+            'event_id' => 'conn_example_1:context.index.ready:accounting:1766300000000',
+            'event_type' => 'context.index.ready', 'occurred_at' => '2026-12-21T10:15:02.118Z',
+            'app_id' => 'app_example', 'tenant_id' => 'tnt_example_1', 'data' => $data,
+        ], JSON_THROW_ON_ERROR);
+        $nonce = Signer::generateNonce();
+        $signature = Signer::base64UrlEncode(hash_hmac(
+            'sha256',
+            Signer::computeCanonicalPayload('POST', '/hooks', '1766312102', $nonce, $body),
+            Signer::decodeSecret(self::fixture()['secret']),
+            true,
+        ));
+        $headers = ['X-IR-Timestamp' => '1766312102', 'X-IR-Nonce' => $nonce, 'X-IR-Signature' => $signature];
+        $event = self::verifier(1766312102)->verify('POST', '/hooks', $headers, $body);
+
+        self::assertSame(WebhookEvent::CONTEXT_INDEX_READY, $event->eventType);
+        self::assertSame('0190d3e1-7c10-7a00-9c40-2f3e4a5b6c7d', $event->deliveryId);
+        self::assertSame('tnt_example_1', $event->tenantId);
+        self::assertSame($data, $event->payload['data']);
+        self::assertSame([], $event->job);
+
+        $this->expectException(WebhookVerificationException::class);
+        self::verifier(1766312102)->verify('POST', '/hooks', $headers, str_replace('1250', '1251', $body));
     }
 
     public function testTheTestEventIsAcceptedWithNoSection(): void

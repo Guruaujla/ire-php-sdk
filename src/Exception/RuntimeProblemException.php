@@ -211,6 +211,17 @@ final class RuntimeProblemException extends \RuntimeException
         'email.message_not_found' => self::FIX_REQUEST,
     ];
 
+    /** Context API codes (context.md "Errors"). Every route only reads, so sending again is always safe. */
+    private const CONTEXT_DECISIONS = [
+        'context.invalid_input' => self::FIX_REQUEST,
+        'context.connection_not_found' => self::FIX_REQUEST,
+        'context.record_not_found' => self::FIX_REQUEST,
+        'context.category_not_supported' => self::FIX_REQUEST,
+        'context.reconnect_required' => self::FIX_SETUP,
+        'context.rate_limited' => self::RETRY_SAME_REQUEST,
+        'context.provider_unavailable' => self::RETRY_SAME_REQUEST,
+    ];
+
     /** @var list<string> */
     private const KNOWN_DECISIONS = [
         self::FIX_REQUEST,
@@ -335,6 +346,9 @@ final class RuntimeProblemException extends \RuntimeException
         }
         if (isset(self::EMAIL_DECISIONS[$code])) {
             return self::EMAIL_DECISIONS[$code];
+        }
+        if (isset(self::CONTEXT_DECISIONS[$code])) {
+            return self::CONTEXT_DECISIONS[$code];
         }
         if (str_starts_with($code, 'accounting.') && $code !== 'accounting.provider_refused') {
             // A financial-write refusal this SDK does not know: never mutate and resend.

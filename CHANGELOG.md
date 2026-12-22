@@ -4,6 +4,11 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
 ## Unreleased
 
+- New `Context` class: `lookup()` (`POST /v1/context/lookups`) finds which
+  customer a phone number or email address belongs to, one result per
+  connection. `WebhookEvent::CONTEXT_INDEX_READY` (`context.index.ready`,
+  opt-in) says a connection's index is built. `summary()` reads a matched
+  customer's balance and open invoices. Not in production yet.
 - `Telephony::packages()` lists a PBXware server's service packages (the
   values of a PBX tenant's `package`). `Telephony::LIST_RESOURCES` gains
   `trunks` (the trunk ids a PBXware DID takes as `trunk_id`) and `greetings`

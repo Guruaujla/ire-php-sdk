@@ -40,6 +40,14 @@ final readonly class WebhookEvent
      */
     public const CONNECTION_HEALTH_CHANGED = 'connection.health_changed';
 
+    /**
+     * A connection's customer index finished building, so
+     * {@see Context::lookup()} answers for it. `data` carries `connection_id`,
+     * `provider_key`, `provider_account_id`, `category`, `record_count` and
+     * `built_at`. One per build. Explicit-only.
+     */
+    public const CONTEXT_INDEX_READY = 'context.index.ready';
+
     /** A meeting's recording and transcript links: stage `available`, then `final`. Explicit-only. */
     public const MEETING_ARTIFACTS_READY = 'meeting.artifacts_ready';
 

@@ -52,6 +52,14 @@ final class RuntimeProblemDecisionFixtureTest extends TestCase
         self::assertSame($table->getValue(), $fixture['emailDecisions'] ?? null);
     }
 
+    public function testContextTableEqualsTheSharedFixture(): void
+    {
+        $fixture = Clients::decodeFile(self::FIXTURE);
+        $table = (new \ReflectionClass(RuntimeProblemException::class))->getReflectionConstant('CONTEXT_DECISIONS');
+        self::assertNotFalse($table);
+        self::assertSame($table->getValue(), $fixture['contextDecisions'] ?? null);
+    }
+
     public function testDecisionConstantsEqualTheSharedFixture(): void
     {
         $fixture = Clients::decodeFile(self::FIXTURE);
