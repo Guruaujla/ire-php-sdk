@@ -107,4 +107,85 @@ final class Context
             ['tenant_id' => $tenantId],
         )));
     }
+
+    /**
+     * Watch a customer: when it changes, the runtime sends the opt-in
+     * `context.record.changed` webhook ({@see WebhookEvent::CONTEXT_RECORD_CHANGED}).
+     * Watch first and read the {@see summary()} second, so no change in
+     * between is missed. Safe to repeat: a watched customer stays watched.
+     *
+     * The answer has `watching` (true), `sequence` (the connection's change
+     * counter now: any later change carries a higher one) and `created_at`.
+     *
+     * @return array<string, mixed>
+     */
+    public function watch(
+        string $tenantId,
+        string $connectionId,
+        string $providerRef,
+        string $recordType = 'customer',
+    ): array {
+        $path = self::watchPath($tenantId, $connectionId, $providerRef, $recordType);
+
+        return ResponseReader::json($this->client->send('PUT', $path, ['tenant_id' => $tenantId]));
+    }
+
+    /**
+     * End a watch. Safe to repeat.
+     *
+     * @return array<string, mixed>
+     */
+    public function unwatch(
+        string $tenantId,
+        string $connectionId,
+        string $providerRef,
+        string $recordType = 'customer',
+    ): array {
+        $path = self::watchPath($tenantId, $connectionId, $providerRef, $recordType);
+
+        return ResponseReader::json($this->client->send(
+            'DELETE',
+            ResponseReader::query($path, ['tenant_id' => $tenantId]),
+        ));
+    }
+
+    /**
+     * One page of the connection's watches: `watches` (`record_type`,
+     * `provider_ref`, `sequence`, `created_at`) and `next_cursor`. Pass
+     * `next_cursor` back as $cursor until it is null. A watch's `sequence` is
+     * the connection's change counter when that customer last changed.
+     *
+     * @param int|null $limit watches per page; null = the runtime's default
+     *
+     * @return array<string, mixed>
+     */
+    public function watches(
+        string $tenantId,
+        string $connectionId,
+        ?string $cursor = null,
+        ?int $limit = null,
+    ): array {
+        ResponseReader::requireNonEmpty('tenantId', $tenantId);
+        ResponseReader::requireNonEmpty('connectionId', $connectionId);
+
+        return ResponseReader::json($this->client->send('GET', ResponseReader::query(
+            '/v1/context/connections/' . rawurlencode($connectionId) . '/watches',
+            ['tenant_id' => $tenantId, 'limit' => $limit, 'cursor' => $cursor],
+        )));
+    }
+
+    private static function watchPath(
+        string $tenantId,
+        string $connectionId,
+        string $providerRef,
+        string $recordType,
+    ): string {
+        ResponseReader::requireNonEmpty('tenantId', $tenantId);
+        ResponseReader::requireNonEmpty('connectionId', $connectionId);
+        ResponseReader::requireNonEmpty('providerRef', $providerRef);
+        ResponseReader::requireNonEmpty('recordType', $recordType);
+
+        return '/v1/context/connections/' . rawurlencode($connectionId)
+            . '/watches/' . rawurlencode($recordType) . '/' . rawurlencode($providerRef);
+    }
 }

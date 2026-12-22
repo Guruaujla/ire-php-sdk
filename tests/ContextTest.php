@@ -207,16 +207,7 @@ final class ContextTest extends TestCase
         self::assertSame('GET', $request->getMethod());
         self::assertSame($target, $transport->target(0));
         self::assertSame('', (string) $request->getBody());
-        // The signature the runtime computes, without the SDK's signer. The secret is the bytes 0..31.
-        $payload = implode("\n", [
-            'v1', 'GET', $target, $request->getHeaderLine('X-IR-Timestamp'),
-            $request->getHeaderLine('X-IR-Nonce'), hash('sha256', ''),
-        ]);
-        $mac = hash_hmac('sha256', $payload, implode('', array_map(chr(...), range(0, 31))), true);
-        self::assertSame(
-            rtrim(strtr(base64_encode($mac), '+/', '-_'), '='),
-            $request->getHeaderLine('X-IR-Signature'),
-        );
+        self::assertSigned($transport);
     }
 
     public function testSummaryReturnsTheDecodedBodyUnchanged(): void
@@ -277,6 +268,184 @@ final class ContextTest extends TestCase
         $fromLookup = self::problemOf(static fn(): array => $context->lookup('t1', self::phones(1)));
         self::assertSame(get_object_vars($fromLookup), get_object_vars($fromSummary));
         self::assertSame($fromLookup->getMessage(), $fromSummary->getMessage());
+    }
+
+    private const WATCHES = '/v1/context/connections/conn_1/watches';
+    private const WATCH_STARTED = [
+        'connection_id' => 'conn_1', 'provider_key' => 'quickbooks', 'category' => 'accounting',
+        'record_type' => 'customer', 'provider_ref' => '58', 'watching' => true, 'sequence' => 7,
+        'created_at' => '2026-12-22T00:00:00.000Z', 'future_top' => ['nested' => [null]],
+    ];
+    private const WATCH_ENDED = [
+        'connection_id' => 'conn_1', 'record_type' => 'customer', 'provider_ref' => '58',
+        'watching' => false, 'future_top' => ['nested' => [null]],
+    ];
+    private const WATCH_LIST = [
+        'connection_id' => 'conn_1', 'category' => 'accounting',
+        'watches' => [[
+            'record_type' => 'a_future_type', 'provider_ref' => '58', 'sequence' => 7,
+            'created_at' => '2026-12-22T00:00:00.000Z', 'future_watch' => null,
+        ]],
+        'next_cursor' => 'WzEsImN1c3RvbWVyIiwiNTgiXQ', 'future_top' => ['nested' => [null]],
+    ];
+
+    /** @return iterable<string, array{list<string>, string, string}> */
+    public static function watchTargets(): iterable
+    {
+        yield 'record type defaults to customer' => [['t1', 'conn_1', '58'], self::WATCHES . '/customer/58', 't1'];
+        yield 'a given record type' => [['t1', 'conn_1', '58', 'vendor'], self::WATCHES . '/vendor/58', 't1'];
+        yield 'every part percent-encoded' => [
+            ['t 1&x=é', 'conn/1 a', 'a/b c?d#e%é+', 'sub customer/x'],
+            '/v1/context/connections/conn%2F1%20a/watches/sub%20customer%2Fx/a%2Fb%20c%3Fd%23e%25%C3%A9%2B',
+            't%201%26x%3D%C3%A9',
+        ];
+    }
+
+    /** @param list<string> $args */
+    #[DataProvider('watchTargets')]
+    public function testWatchSendsOneSignedPut(array $args, string $path, string $tenant): void
+    {
+        $transport = new ScriptedTransport([Clients::json(200, self::WATCH_STARTED)]);
+        (new Context(Clients::client($transport)))->watch(...$args);
+
+        self::assertCount(1, $transport->requests);
+        self::assertSame('PUT', $transport->requests[0]->getMethod());
+        self::assertSame($path, $transport->target(0));
+        // The runtime refuses any other field.
+        self::assertSame(['tenant_id' => $args[0]], $transport->body(0));
+        self::assertSigned($transport);
+    }
+
+    /** @param list<string> $args */
+    #[DataProvider('watchTargets')]
+    public function testUnwatchSendsOneSignedDeleteWithoutABody(array $args, string $path, string $tenant): void
+    {
+        $transport = new ScriptedTransport([Clients::json(200, self::WATCH_ENDED)]);
+        (new Context(Clients::client($transport)))->unwatch(...$args);
+
+        self::assertCount(1, $transport->requests);
+        self::assertSame('DELETE', $transport->requests[0]->getMethod());
+        self::assertSame($path . '?tenant_id=' . $tenant, $transport->target(0));
+        self::assertSame('', (string) $transport->requests[0]->getBody());
+        self::assertSigned($transport);
+    }
+
+    /** @return iterable<string, array{array{0: string, 1: string, 2?: string|null, 3?: int|null}, string, array<string, string>}> */
+    public static function watchPages(): iterable
+    {
+        yield 'no page given' => [['t1', 'conn_1'], self::WATCHES, ['tenant_id' => 't1']];
+        yield 'null is left out' => [['t1', 'conn_1', null, null], self::WATCHES, ['tenant_id' => 't1']];
+        yield 'a limit alone' => [['t1', 'conn_1', null, 500], self::WATCHES, ['tenant_id' => 't1', 'limit' => '500']];
+        yield 'cursor then limit, everything encoded' => [
+            ['t 1&x=é', 'conn/1 a', 'a+b/c=&d', 1],
+            '/v1/context/connections/conn%2F1%20a/watches',
+            ['tenant_id' => 't 1&x=é', 'cursor' => 'a+b/c=&d', 'limit' => '1'],
+        ];
+    }
+
+    /**
+     * @param array{0: string, 1: string, 2?: string|null, 3?: int|null} $args
+     * @param array<string, string> $query
+     */
+    #[DataProvider('watchPages')]
+    public function testWatchesSendsOneSignedGetWithoutABody(array $args, string $path, array $query): void
+    {
+        $transport = new ScriptedTransport([Clients::json(200, self::WATCH_LIST)]);
+        (new Context(Clients::client($transport)))->watches(...$args);
+
+        self::assertCount(1, $transport->requests);
+        self::assertSame('GET', $transport->requests[0]->getMethod());
+        [$sentPath, $sentQuery] = explode('?', $transport->target(0), 2);
+        self::assertSame($path, $sentPath);
+        // The order of the parameters is free; each is sent once, percent-encoded.
+        $expected = array_map(
+            static fn(string $key, string $value): string => $key . '=' . rawurlencode($value),
+            array_keys($query),
+            $query,
+        );
+        self::assertEqualsCanonicalizing($expected, explode('&', $sentQuery));
+        self::assertSame('', (string) $transport->requests[0]->getBody());
+        self::assertSigned($transport);
+    }
+
+    public function testWatchAnswersAreReturnedUnchanged(): void
+    {
+        $last = ['watches' => [], 'next_cursor' => null] + self::WATCH_LIST;
+        $context = new Context(Clients::client(new ScriptedTransport([
+            Clients::json(200, self::WATCH_STARTED),
+            Clients::json(200, self::WATCH_ENDED),
+            Clients::json(200, self::WATCH_LIST),
+            Clients::json(200, $last),
+        ])));
+
+        self::assertSame(self::WATCH_STARTED, $context->watch('t1', 'conn_1', '58'));
+        self::assertSame(self::WATCH_ENDED, $context->unwatch('t1', 'conn_1', '58'));
+        self::assertSame(self::WATCH_LIST, $context->watches('t1', 'conn_1'));
+        self::assertSame($last, $context->watches('t1', 'conn_1'));
+    }
+
+    /** @return iterable<string, array{\Closure(Context): array<string, mixed>}> */
+    public static function emptyWatchArguments(): iterable
+    {
+        foreach (self::emptySummaryArguments() as $name => [$args]) {
+            yield 'watch: ' . $name => [static fn(Context $c): array => $c->watch(...$args)];
+            yield 'unwatch: ' . $name => [static fn(Context $c): array => $c->unwatch(...$args)];
+        }
+        yield 'watches: tenant id' => [static fn(Context $c): array => $c->watches('', 'conn_1')];
+        yield 'watches: connection id' => [static fn(Context $c): array => $c->watches('t1', '')];
+    }
+
+    /** @param \Closure(Context): array<string, mixed> $send */
+    #[DataProvider('emptyWatchArguments')]
+    public function testWatchCallsRefuseAnEmptyArgumentBeforeSending(\Closure $send): void
+    {
+        $transport = new ScriptedTransport([]);
+        try {
+            $send(new Context(Clients::client($transport)));
+            self::fail('sent a watch request with an empty argument');
+        } catch (\InvalidArgumentException) {
+            self::assertSame([], $transport->requests);
+        }
+    }
+
+    /** @return iterable<string, array{\Closure(Context): array<string, mixed>, int, string}> */
+    public static function watchProblems(): iterable
+    {
+        yield 'watch' => [static fn(Context $c): array => $c->watch('t1', 'conn_1', '58'), 409, 'context.watch_limit_reached'];
+        yield 'unwatch' => [static fn(Context $c): array => $c->unwatch('t1', 'conn_1', '58'), 404, 'context.connection_not_found'];
+        yield 'watches' => [static fn(Context $c): array => $c->watches('t1', 'conn_1'), 400, 'context.invalid_input'];
+    }
+
+    /** @param \Closure(Context): array<string, mixed> $send */
+    #[DataProvider('watchProblems')]
+    public function testARefusedWatchRequestThrowsItsProblem(\Closure $send, int $status, string $code): void
+    {
+        $problem = ['status' => $status, 'code' => $code, 'title' => 'Refused'];
+        $transport = new ScriptedTransport([Clients::json($status, $problem, ['Retry-After' => '60'])]);
+        $context = new Context(Clients::client($transport));
+        $error = self::problemOf(static fn(): array => $send($context));
+
+        self::assertCount(1, $transport->requests);
+        self::assertSame($status, $error->httpStatus);
+        self::assertSame($code, $error->problemCode);
+        self::assertSame($problem, $error->problem);
+        self::assertSame(60, $error->retryAfterSeconds);
+    }
+
+    /** The first request carries the signature the runtime computes, without the SDK's signer. */
+    private static function assertSigned(ScriptedTransport $transport): void
+    {
+        $request = $transport->requests[0];
+        $payload = implode("\n", [
+            'v1', $request->getMethod(), $transport->target(0), $request->getHeaderLine('X-IR-Timestamp'),
+            $request->getHeaderLine('X-IR-Nonce'), hash('sha256', (string) $request->getBody()),
+        ]);
+        // The secret is the bytes 0..31.
+        $mac = hash_hmac('sha256', $payload, implode('', array_map(chr(...), range(0, 31))), true);
+        self::assertSame(
+            rtrim(strtr(base64_encode($mac), '+/', '-_'), '='),
+            $request->getHeaderLine('X-IR-Signature'),
+        );
     }
 
     /**

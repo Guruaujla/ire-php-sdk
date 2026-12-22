@@ -6,6 +6,8 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
 - `WebhookEvent::CONTEXT_RECORD_CHANGED` (`context.record.changed`, opt-in): a
   watched customer changed in the accounting system. Not in production yet.
+- `Context::watch()`, `unwatch()` and `watches()`: start, end and list the
+  watches on a connection's customers. Not in production yet.
 
 ## 1.20.0 (2026-12-22)
 
