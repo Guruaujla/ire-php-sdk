@@ -393,6 +393,11 @@ final class ContextTest extends TestCase
         }
         yield 'watches: tenant id' => [static fn(Context $c): array => $c->watches('', 'conn_1')];
         yield 'watches: connection id' => [static fn(Context $c): array => $c->watches('t1', '')];
+        yield 'changes: tenant id' => [static fn(Context $c): array => $c->changes('', 'conn_1', '17')];
+        yield 'changes: connection id' => [static fn(Context $c): array => $c->changes('t1', '', '17')];
+        yield 'changes: since' => [static fn(Context $c): array => $c->changes('t1', 'conn_1', '')];
+        yield 'capabilities: tenant id' => [static fn(Context $c): array => $c->capabilities('', 'conn_1')];
+        yield 'capabilities: connection id' => [static fn(Context $c): array => $c->capabilities('t1', '')];
     }
 
     /** @param \Closure(Context): array<string, mixed> $send */
@@ -414,6 +419,8 @@ final class ContextTest extends TestCase
         yield 'watch' => [static fn(Context $c): array => $c->watch('t1', 'conn_1', '58'), 409, 'context.watch_limit_reached'];
         yield 'unwatch' => [static fn(Context $c): array => $c->unwatch('t1', 'conn_1', '58'), 404, 'context.connection_not_found'];
         yield 'watches' => [static fn(Context $c): array => $c->watches('t1', 'conn_1'), 400, 'context.invalid_input'];
+        yield 'changes' => [static fn(Context $c): array => $c->changes('t1', 'conn_1', 'x'), 400, 'context.invalid_input'];
+        yield 'capabilities' => [static fn(Context $c): array => $c->capabilities('t1', 'conn_1'), 503, 'context.provider_unavailable'];
     }
 
     /** @param \Closure(Context): array<string, mixed> $send */
@@ -430,6 +437,128 @@ final class ContextTest extends TestCase
         self::assertSame($code, $error->problemCode);
         self::assertSame($problem, $error->problem);
         self::assertSame(60, $error->retryAfterSeconds);
+    }
+
+    private const CHANGES_PATH = '/v1/context/connections/conn_1/changes';
+    private const CHANGES = [
+        'connection_id' => 'conn_1', 'category' => 'accounting',
+        'changes' => [[
+            'record_type' => 'a_future_type', 'provider_ref' => '58', 'sequence' => 1766300000001,
+            'change' => 'a_future_change', 'merged_into' => null,
+            'changed_at' => '2026-12-22T10:15:02.118Z', 'future_change' => null,
+        ]],
+        'next_since' => '1766300000001', 'has_more' => true, 'future_top' => ['nested' => [null]],
+    ];
+    private const CAPABILITIES = [
+        'connection_id' => 'conn_1', 'provider_key' => 'quickbooks', 'category' => 'accounting',
+        'lookup' => [
+            'by_phone' => ['available' => true, 'reason' => null],
+            'by_email' => ['available' => false, 'reason' => 'a_future_reason'],
+        ],
+        'summary' => ['available' => true, 'reason' => null, 'fields' => ['balance' => true, 'future' => false]],
+        'change_events' => [
+            'available' => false, 'reason' => 'not_enabled',
+            'usual_delay_seconds' => null, 'max_delay_seconds' => null,
+        ],
+        'index' => ['status' => 'a_future_status', 'record_count' => null, 'built_at' => null],
+        'future_top' => ['nested' => [null]],
+    ];
+
+    /** @return iterable<string, array{array{0: string, 1: string, 2: string|int|\DateTimeInterface, 3?: int|null}, string, array<string, string>}> */
+    public static function changesPages(): iterable
+    {
+        $path = self::CHANGES_PATH;
+        yield 'a next_since' => [['t1', 'conn_1', '17'], $path, ['tenant_id' => 't1', 'since' => '17']];
+        yield 'a sequence as a number' => [
+            ['t1', 'conn_1', 1766300000001], $path, ['tenant_id' => 't1', 'since' => '1766300000001'],
+        ];
+        yield 'the number 0, null left out' => [['t1', 'conn_1', 0, null], $path, ['tenant_id' => 't1', 'since' => '0']];
+        yield 'a UTC time as text' => [
+            ['t1', 'conn_1', '2026-12-22T10:00:00Z'], $path, ['tenant_id' => 't1', 'since' => '2026-12-22T10:00:00Z'],
+        ];
+        yield 'a date west of UTC' => [
+            ['t1', 'conn_1', new \DateTimeImmutable('2026-12-21 23:30:00.250', new \DateTimeZone('-08:00'))],
+            $path,
+            ['tenant_id' => 't1', 'since' => '2026-12-22T07:30:00.250000Z'],
+        ];
+        yield 'a mutable date east of UTC' => [
+            ['t1', 'conn_1', new \DateTime('2026-12-22T02:00:00+05:30')],
+            $path,
+            ['tenant_id' => 't1', 'since' => '2026-12-21T20:30:00.000000Z'],
+        ];
+        yield 'a limit, everything encoded' => [
+            ['t 1&x=é', 'conn/1 a', 'a+b/c=&d', 500],
+            '/v1/context/connections/conn%2F1%20a/changes',
+            ['tenant_id' => 't 1&x=é', 'since' => 'a+b/c=&d', 'limit' => '500'],
+        ];
+    }
+
+    /**
+     * @param array{0: string, 1: string, 2: string|int|\DateTimeInterface, 3?: int|null} $args
+     * @param array<string, string> $query
+     */
+    #[DataProvider('changesPages')]
+    public function testChangesSendsOneSignedGetWithoutABody(array $args, string $path, array $query): void
+    {
+        $transport = new ScriptedTransport([Clients::json(200, self::CHANGES)]);
+        (new Context(Clients::client($transport)))->changes(...$args);
+
+        self::assertCount(1, $transport->requests);
+        self::assertSame('GET', $transport->requests[0]->getMethod());
+        [$sentPath, $sentQuery] = explode('?', $transport->target(0), 2);
+        self::assertSame($path, $sentPath);
+        // The order of the parameters is free; each is sent once, percent-encoded.
+        $expected = array_map(
+            static fn(string $key, string $value): string => $key . '=' . rawurlencode($value),
+            array_keys($query),
+            $query,
+        );
+        self::assertEqualsCanonicalizing($expected, explode('&', $sentQuery));
+        self::assertSame('', (string) $transport->requests[0]->getBody());
+        self::assertSigned($transport);
+    }
+
+    public function testChangesLeavesTheCallersDateAlone(): void
+    {
+        $since = new \DateTime('2026-12-22T02:00:00+05:30');
+        $transport = new ScriptedTransport([Clients::json(200, self::CHANGES)]);
+        (new Context(Clients::client($transport)))->changes('t1', 'conn_1', $since);
+
+        self::assertSame('2026-12-22T02:00:00+05:30', $since->format('c'));
+    }
+
+    /** @return iterable<string, array{string, string, string}> */
+    public static function capabilitiesTargets(): iterable
+    {
+        yield 'plain ids' => ['t1', 'conn_1', '/v1/context/connections/conn_1/capabilities?tenant_id=t1'];
+        yield 'everything encoded' => [
+            't 1&x=é', 'conn/1 a',
+            '/v1/context/connections/conn%2F1%20a/capabilities?tenant_id=t%201%26x%3D%C3%A9',
+        ];
+    }
+
+    #[DataProvider('capabilitiesTargets')]
+    public function testCapabilitiesSendsOneSignedGetWithoutABody(string $tenant, string $connection, string $target): void
+    {
+        $transport = new ScriptedTransport([Clients::json(200, self::CAPABILITIES)]);
+        (new Context(Clients::client($transport)))->capabilities($tenant, $connection);
+
+        self::assertCount(1, $transport->requests);
+        self::assertSame('GET', $transport->requests[0]->getMethod());
+        self::assertSame($target, $transport->target(0));
+        self::assertSame('', (string) $transport->requests[0]->getBody());
+        self::assertSigned($transport);
+    }
+
+    public function testChangesAndCapabilitiesAnswersAreReturnedUnchanged(): void
+    {
+        $context = new Context(Clients::client(new ScriptedTransport([
+            Clients::json(200, self::CHANGES),
+            Clients::json(200, self::CAPABILITIES),
+        ])));
+
+        self::assertSame(self::CHANGES, $context->changes('t1', 'conn_1', 0));
+        self::assertSame(self::CAPABILITIES, $context->capabilities('t1', 'conn_1'));
     }
 
     /** The first request carries the signature the runtime computes, without the SDK's signer. */

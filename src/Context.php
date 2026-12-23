@@ -174,6 +174,58 @@ final class Context
         )));
     }
 
+    /**
+     * The watched customers that changed since a point, for an app that was
+     * away or missed a webhook: `changes` (`record_type`, `provider_ref`,
+     * `sequence`, `change`, `merged_into`, `changed_at`), `next_since` and
+     * `has_more`. Read again with `next_since` while `has_more` is true, and
+     * store it for the next time.
+     *
+     * @param string|int|\DateTimeInterface $since the last `next_since` you stored; the first time, a time before you went away
+     * @param int|null $limit changes per page; null = the runtime's default
+     *
+     * @return array<string, mixed>
+     */
+    public function changes(
+        string $tenantId,
+        string $connectionId,
+        string|int|\DateTimeInterface $since,
+        ?int $limit = null,
+    ): array {
+        ResponseReader::requireNonEmpty('tenantId', $tenantId);
+        ResponseReader::requireNonEmpty('connectionId', $connectionId);
+        $from = $since instanceof \DateTimeInterface
+            ? \DateTimeImmutable::createFromInterface($since)
+                ->setTimezone(new \DateTimeZone('UTC'))
+                ->format('Y-m-d\TH:i:s.u\Z')
+            : (string) $since;
+        ResponseReader::requireNonEmpty('since', $from);
+
+        return ResponseReader::json($this->client->send('GET', ResponseReader::query(
+            '/v1/context/connections/' . rawurlencode($connectionId) . '/changes',
+            ['tenant_id' => $tenantId, 'since' => $from, 'limit' => $limit],
+        )));
+    }
+
+    /**
+     * What works on a connection now, and why the rest does not: `lookup`
+     * (`by_phone`, `by_email`), `summary` (with `fields`) and
+     * `change_events`, each with `available` and `reason`, and `index` (its
+     * `status` and counts).
+     *
+     * @return array<string, mixed>
+     */
+    public function capabilities(string $tenantId, string $connectionId): array
+    {
+        ResponseReader::requireNonEmpty('tenantId', $tenantId);
+        ResponseReader::requireNonEmpty('connectionId', $connectionId);
+
+        return ResponseReader::json($this->client->send('GET', ResponseReader::query(
+            '/v1/context/connections/' . rawurlencode($connectionId) . '/capabilities',
+            ['tenant_id' => $tenantId],
+        )));
+    }
+
     private static function watchPath(
         string $tenantId,
         string $connectionId,
