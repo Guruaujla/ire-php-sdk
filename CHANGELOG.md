@@ -4,19 +4,23 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
 ## Unreleased
 
+## 1.21.0 (2026-12-23)
+
+Watches and the two events are live in production since 2026-12-23.
+
 - `WebhookEvent::CONTEXT_RECORD_CHANGED` (`context.record.changed`, opt-in): a
-  watched customer changed in the accounting system. Not in production yet.
+  watched customer changed in the accounting system.
 - `Context::watch()`, `unwatch()` and `watches()`: start, end and list the
-  watches on a connection's customers. Not in production yet.
+  watches on a connection's customers.
 - `Context::changes()` (what changed on watched customers since a point) and
   `Context::capabilities()` (what works on a connection now).
   `WebhookEvent::CONTEXT_RECORD_CREATED` (`context.record.created`, opt-in): a
-  customer was added in the accounting system. Not in production yet.
+  customer was added in the accounting system.
 
 ## 1.20.0 (2026-12-22)
 
 Customer lookup and summary (`Context`, `CONTEXT_INDEX_READY`) are live in
-production since 2026-12-23 for QuickBooks connections, not yet for Xero.
+production since 2026-12-23.
 
 - New `Context` class: `lookup()` (`POST /v1/context/lookups`) finds which
   customer a phone number or email address belongs to, one result per
