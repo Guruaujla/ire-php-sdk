@@ -15,9 +15,8 @@ Releases are published to `Guruaujla/ire-php-sdk` as `v` tags.
 
 ## 1.20.0 (2026-12-22)
 
-In production, everything here is live except the `Context` class and
-`CONTEXT_INDEX_READY`: customer lookup and summary are refused there with
-`operation_not_enabled` until they are switched on.
+Customer lookup and summary (`Context`, `CONTEXT_INDEX_READY`) are live in
+production since 2026-12-23 for QuickBooks connections, not yet for Xero.
 
 - New `Context` class: `lookup()` (`POST /v1/context/lookups`) finds which
   customer a phone number or email address belongs to, one result per
